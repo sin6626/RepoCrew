@@ -141,7 +141,7 @@ uAgents 的 `on_rest_get` 和 `on_rest_post` 满足不了 PRD 5.1 的桥接要�
 - 不支持流式。
 - uAgents 的 `/submit` 没有请求体上限（uAgents issue #977）。
 
-做法：在 `Coordinator` 的 `on_event("startup")` 里起 `aiohttp` 的 `AppRunner` 和 `TCPSite("127.0.0.1", 8787)`，设 `client_max_size=256 KiB`。桥接服务和 uAgent 在同一个进程、同一个事件循环里，共享内存中的事件日志、single-flight 锁和限额计数。
+做法：`Coordinator` 构建时先绑定 `127.0.0.1:8787`（dev 为 8797），端口被占或缺 `BRIDGE_SECRET` 时直接拒绝启动。随后在 Agent 自身的事件循环上 `create_task(bridge.start())`，用 `aiohttp` 的 `AppRunner` 加 `SockSite` 开始服务，设 `client_max_size=256 KiB`；关闭仍走 `on_event("shutdown")`。不放在 `on_event("startup")` 里，因为 uAgents 执行 startup 处理函数前，会先 await 一次 Almanac 状态上报（1 秒超时，最多重试 10 次，带指数退避）。M7 实测桥接因此晚开几十秒，Pages Functions 的请求全部 5 秒超时。桥接服务和 uAgent 在同一个进程、同一个事件循环里，共享内存中的事件日志、single-flight 锁和限额计数。
 
 桥接路由（Pages Functions 一对一映射到 PRD 5.4 的网页接口）：
 

@@ -137,7 +137,7 @@
 		- `localize` 结果与原结果的节点 id、连线、文件路径完全相同。
 	- 延后实测：无。
 
-- [ ] **M7** `[Main]` 桥接、KV 写入、Pages Functions 与本地联调脚本（原 T10 和 T11）
+- [x] **M7** `[Main]` 桥接、KV 写入、Pages Functions 与本地联调脚本（原 T10 和 T11）
 	- 范围：`agents/repocrew/bridge.py`、`agents/repocrew/cache.py`（KV 写入）、`agents/repocrew/coordinator.py`（startup 挂载桥接）、`web/functions/`、`web/wrangler.toml`、`web/vite.config.ts`（开发代理）、`ops/seed-local-kv.sh`、`ops/dev-up.sh`、`ops/dev-down.sh`、`agents/tests/`。
 	- 内容：`TechStack.md` 3.3 的桥接路由；`X-Bridge-Secret` 不符返回 401；限额键取 `CF-Connecting-IP`；`client_max_size=256 KiB`；`POST /bridge/runs` 按 PRD 5.4 统一响应；事件接口返回 `{ events, done }`。KV 每次运行最多写 2 次；dev 缺 `CF_KV_API_TOKEN` 时跳过并打日志，prod 缺失拒绝启动。Pages Functions 转发到 `BRIDGE_URL`，5 秒连不上返回 `backend_unavailable`，`/api/analysis` 只读 KV。`seed-local-kv.sh` 用 `wrangler kv bulk put --local` 灌 `shared/fixtures/`。`dev-up.sh` 和 `dev-down.sh` 一条命令起停假 LLM、4 个 dev Agent 和 `wrangler pages dev`。
 	- 离线验收：
