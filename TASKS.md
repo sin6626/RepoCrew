@@ -77,7 +77,7 @@
 	- Main 随后插队完成：建生产 worktree（例如 `~/RepoCrew-prod`，检出 M1 的 commit）；用用户级 `~/Library/LaunchAgents` 让 prod profile 的 `Coordinator` 桩常驻，plist 只封装 `ops/run-agent.sh coordinator`。
 	- 验收：在 ASI:One 用 `agent1q...` 地址发中文和英文各一条，1 秒内收到 ack，3 秒内收到对应语言的用法说明；`launchctl kickstart -k` 之后地址不变。
 
-- [ ] **M2** `[Main]` 契约、零幻觉校验、语言比例与共享夹具（原 T03 和 T04）
+- [x] **M2** `[Main]` 契约、零幻觉校验、语言比例与共享夹具（原 T03 和 T04）
 	- 范围：`agents/repocrew/models.py`、`validate.py`、`lang.py`、`agents/scripts/export_schema.py`、`shared/contract.schema.json`、`shared/fixtures/`、`web/src/lib/contract.gen.ts`、`ops/check-contract.sh`、`agents/tests/`。
 	- 内容：
 		- PRD 5.3 全部类型、5.4 全部 Agent 消息（含 v2 的 `AskRequest`、`AskChunk` 和 v3 的 `DuelRequest`、`DuelResponse`）、`StageEvent`、网页接口入参与响应、`ErrorCode`。GitHub 限流的恢复时间用 `retryAfterSec` 承载。

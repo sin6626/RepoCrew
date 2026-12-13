@@ -225,6 +225,17 @@ uAgents 的 `on_rest_get` 和 `on_rest_post` 满足不了 PRD 5.1 的桥接要�
 | `CLOUDFLARE_API_TOKEN` | 本机 `wrangler pages deploy` | Pages 编辑权限；只在部署命令的环境里出现 |
 | `VITE_MS_PROJECT_SLUG` | `web/vite.config.ts` | 生产构建注入 `/u.js` 的 `data-project` |
 
+### 3.10 Agent 消息体积口径
+
+PRD 8.2 的裁剪上限一律按 JSON 序列化后的字节数计算，不按原始 UTF-8 字节计算。常量和计量函数都在 `agents/repocrew/models.py`：`json_bytes()`，以及 `MAX_EXCERPT_JSON_BYTES`（单个片段 8 KB）、`MAX_EXCERPTS_TOTAL_JSON_BYTES`（全部片段 80 KB）、`MAX_CITABLE_PATHS_JSON_BYTES`（`citablePaths` 32 KB）、`MAX_TREE_SUMMARY_JSON_BYTES`（`treeSummary` 16 KB）。`Scout` 裁剪时只能用 `json_bytes()` 量，不能用 `len(s.encode())`。
+
+原因：uAgents 把消息写成 `base64(model.json())`。`json()` 默认 `ensure_ascii`，制表符和引号转义后占 2 字节，中日韩字符转成 `\uXXXX` 后占 6 字节，base64 再乘约 1.33。M2 用制表符和引号密集的最坏内容实测：
+
+| 上限口径 | 最坏 `AuditRequest` 的完整签名信封 | 是否满足 PRD 5.4 的 256 KB |
+| --- | --- | --- |
+| JSON 序列化字节 | 178,783 字节 | 满足 |
+| 原始 UTF-8 字节 | 273,823 字节 | 超出 |
+
 ## 4. Cloudflare
 
 ### 4.1 组件
