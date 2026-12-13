@@ -104,7 +104,7 @@ def repair_map(value: ArchitectureMap, snapshot: RepoSnapshot, lang: Lang) -> Re
 	edge_ids = {edge.id for edge in edges}
 
 	tour = []
-	for step in value.tour:
+	for step in sorted(value.tour, key=lambda step: step.index):
 		focus_nodes = [node_id for node_id in step.focusNodeIds if node_id in first_file]
 		focus_edges = [edge_id for edge_id in step.focusEdgeIds if edge_id in edge_ids]
 		if (focus_nodes, focus_edges) != (step.focusNodeIds, step.focusEdgeIds):

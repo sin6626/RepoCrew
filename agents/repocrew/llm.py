@@ -1,0 +1,201 @@
+import asyncio
+import copy
+import json
+import os
+import time
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
+from typing import Generic, TypeVar
+
+import httpx
+import openai
+from openai import AsyncOpenAI
+from pydantic.v1 import ValidationError
+
+from repocrew.models import Contract, ErrorCode, Provider
+from repocrew.validate import InvalidOutput
+
+Parsed = TypeVar("Parsed")
+
+FIRST_TOKEN_TIMEOUT_SEC = 3.0
+ASI_ONE_DEFAULT_BASE_URL = "https://api.asi1.ai/v1"
+ASI_ONE_DEFAULT_MODEL = "asi1-mini"
+
+
+@dataclass(frozen=True)
+class Endpoint:
+	provider: Provider
+	base_url: str
+	api_key: str
+	model: str
+	extra_body: dict | None = None
+
+
+@dataclass(frozen=True)
+class Completion(Generic[Parsed]):
+	value: Parsed
+	provider: Provider
+	model: str
+	duration_ms: int
+
+
+class LLMError(Exception):
+	def __init__(self, code: ErrorCode, provider: Provider, model: str, duration_ms: int, reason: str):
+		super().__init__(f"{code} after {provider} {model}: {reason}")
+		self.code = code
+		self.provider = provider
+		self.model = model
+		self.duration_ms = duration_ms
+
+
+class _Unavailable(Exception):
+	pass
+
+
+def endpoints_from_env() -> tuple[Endpoint, Endpoint | None]:
+	api_key = os.environ.get("ASI_ONE_API_KEY", "").strip()
+	if not api_key:
+		raise RuntimeError("ASI_ONE_API_KEY is required for Architect and Auditor")
+	primary = Endpoint(
+		provider="asi-one",
+		base_url=os.environ.get("ASI_ONE_BASE_URL", "").strip() or ASI_ONE_DEFAULT_BASE_URL,
+		api_key=api_key,
+		model=os.environ.get("ASI_ONE_MODEL", "").strip() or ASI_ONE_DEFAULT_MODEL,
+		extra_body={"enable_thinking": False},
+	)
+	fallback_values = [os.environ.get(f"FALLBACK_{name}", "").strip() for name in ("BASE_URL", "API_KEY", "MODEL")]
+	fallback = Endpoint("fallback", *fallback_values) if all(fallback_values) else None
+	return primary, fallback
+
+
+class LLM:
+	def __init__(self, primary: Endpoint, fallback: Endpoint | None, first_token_timeout: float = FIRST_TOKEN_TIMEOUT_SEC):
+		self.endpoints = [primary, *([fallback] if fallback else [])]
+		self.first_token_timeout = first_token_timeout
+		self.clients = {
+			endpoint.provider: AsyncOpenAI(
+				base_url=endpoint.base_url,
+				api_key=endpoint.api_key,
+				max_retries=0,
+				timeout=httpx.Timeout(30.0, connect=4.0),
+			)
+			for endpoint in self.endpoints
+		}
+
+	async def aclose(self) -> None:
+		for client in self.clients.values():
+			await client.close()
+
+	async def complete(
+		self,
+		messages: list[dict],
+		schema_name: str,
+		schema: dict,
+		max_tokens: int,
+		parse: Callable[[str], Parsed],
+	) -> Completion[Parsed]:
+		started = time.monotonic()
+		code: ErrorCode = "llm_unavailable"
+		reason = ""
+		for endpoint in self.endpoints:
+			try:
+				text = await self._stream(endpoint, messages, schema_name, schema, max_tokens)
+			except _Unavailable as error:
+				code, reason = "llm_unavailable", str(error)
+				continue
+			try:
+				value = parse(text)
+			except InvalidOutput as error:
+				code, reason = "llm_invalid_output", str(error)
+				if error.retryable:
+					continue
+				break
+			except (json.JSONDecodeError, ValidationError) as error:
+				code, reason = "llm_invalid_output", f"{type(error).__name__}: {str(error)[:200]}"
+				continue
+			return Completion(value, endpoint.provider, endpoint.model, _elapsed_ms(started))
+		raise LLMError(code, endpoint.provider, endpoint.model, _elapsed_ms(started), reason)
+
+	async def _stream(self, endpoint: Endpoint, messages: list[dict], schema_name: str, schema: dict, max_tokens: int) -> str:
+		client = self.clients[endpoint.provider]
+		deadline = time.monotonic() + self.first_token_timeout
+		stream = None
+		try:
+			stream = await asyncio.wait_for(
+				client.chat.completions.create(
+					model=endpoint.model,
+					messages=messages,
+					stream=True,
+					max_tokens=max_tokens,
+					response_format={"type": "json_schema", "json_schema": {"name": schema_name, "strict": True, "schema": schema}},
+					extra_body=endpoint.extra_body,
+				),
+				timeout=self.first_token_timeout,
+			)
+			chunks = stream.__aiter__()
+			parts: list[str] = []
+			while not parts:
+				chunk = await asyncio.wait_for(chunks.__anext__(), timeout=max(deadline - time.monotonic(), 0.001))
+				parts += _content(chunk)
+			async for chunk in chunks:
+				parts += _content(chunk)
+			return "".join(parts)
+		except TimeoutError as error:
+			raise _Unavailable(f"no first token within {self.first_token_timeout:g}s") from error
+		except StopAsyncIteration as error:
+			raise _Unavailable("stream ended without content") from error
+		except openai.APIError as error:
+			raise _Unavailable(f"{type(error).__name__}: {str(error)[:200]}") from error
+		finally:
+			if stream is not None:
+				await stream.close()
+
+
+def _content(chunk) -> list[str]:
+	return [choice.delta.content for choice in chunk.choices if choice.delta and choice.delta.content]
+
+
+def _elapsed_ms(started: float) -> int:
+	return int((time.monotonic() - started) * 1000)
+
+
+def strict_json_schema(model: type[Contract], exclude: dict[str, set[str]] | None = None) -> dict:
+	exclude = exclude or {}
+	classes = _model_classes(model)
+	raw = copy.deepcopy(model.schema())
+	definitions = raw.pop("definitions", {})
+
+	def strict_object(name: str, schema: dict) -> dict:
+		properties = {}
+		for field in classes[name].__fields__.values():
+			if field.alias in exclude.get(name, set()):
+				continue
+			prop = _strip_keywords(schema["properties"][field.alias])
+			if field.allow_none:
+				options = prop.pop("anyOf", None) or [prop]
+				prop = {"anyOf": [*options, {"type": "null"}]}
+			properties[field.alias] = prop
+		return {"type": "object", "properties": properties, "required": list(properties), "additionalProperties": False}
+
+	result = strict_object(model.__name__, raw)
+	if definitions:
+		result["$defs"] = {name: strict_object(name, schema) for name, schema in definitions.items()}
+	return json.loads(json.dumps(result).replace('"#/definitions/', '"#/$defs/'))
+
+
+def texts_schema(keys: Iterable[str]) -> dict:
+	keys = list(keys)
+	return {"type": "object", "properties": {key: {"type": "string"} for key in keys}, "required": keys, "additionalProperties": False}
+
+
+def _model_classes(model: type[Contract]) -> dict[str, type[Contract]]:
+	found = {model.__name__: model}
+	for field in model.__fields__.values():
+		inner = field.type_
+		if isinstance(inner, type) and issubclass(inner, Contract) and inner.__name__ not in found:
+			found |= _model_classes(inner)
+	return found
+
+
+def _strip_keywords(schema: dict) -> dict:
+	return {key: value for key, value in schema.items() if key not in ("title", "default")}

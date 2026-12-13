@@ -1,0 +1,200 @@
+import asyncio
+import json
+
+import httpx
+import pytest
+import respx
+
+from repocrew.llm import LLM, Endpoint, LLMError, endpoints_from_env, strict_json_schema, texts_schema
+from repocrew.models import ArchitectureMap, AuditReport
+from repocrew.validate import InvalidOutput
+
+PRIMARY = Endpoint("asi-one", "https://asi.test/v1", "key-a", "asi1-mini", {"enable_thinking": False})
+FALLBACK = Endpoint("fallback", "https://fallback.test/v1", "key-b", "fast-model")
+PRIMARY_URL = "https://asi.test/v1/chat/completions"
+FALLBACK_URL = "https://fallback.test/v1/chat/completions"
+SCHEMA = {"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"], "additionalProperties": False}
+
+
+def sse(text: str, first_delay: float = 0.0):
+	async def body():
+		await asyncio.sleep(first_delay)
+		for start in range(0, len(text), 5):
+			chunk = {"id": "c", "object": "chat.completion.chunk", "created": 0, "model": "m", "choices": [{"index": 0, "delta": {"content": text[start : start + 5]}, "finish_reason": None}]}
+			yield f"data: {json.dumps(chunk)}\n\n".encode()
+		yield b"data: [DONE]\n\n"
+
+	return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=body())
+
+
+def parse_ok(text: str) -> dict:
+	value = json.loads(text)
+	if value != {"ok": True}:
+		raise InvalidOutput("not ok", retryable=True)
+	return value
+
+
+@pytest.fixture
+async def llm():
+	client = LLM(PRIMARY, FALLBACK, first_token_timeout=0.3)
+	yield client
+	await client.aclose()
+
+
+async def complete(llm: LLM, parse=parse_ok):
+	return await llm.complete([{"role": "user", "content": "hi"}], "Ok", SCHEMA, 100, parse)
+
+
+@respx.mock
+async def test_primary_answer_is_used_and_request_is_strict_streaming(llm):
+	primary = respx.post(PRIMARY_URL).mock(return_value=sse('{"ok": true}'))
+	fallback = respx.post(FALLBACK_URL).mock(return_value=sse('{"ok": true}'))
+	result = await complete(llm)
+	assert (result.value, result.provider, result.model) == ({"ok": True}, "asi-one", "asi1-mini")
+	assert result.duration_ms >= 0
+	body = json.loads(primary.calls.last.request.content)
+	assert body["stream"] is True
+	assert body["enable_thinking"] is False
+	assert body["response_format"] == {"type": "json_schema", "json_schema": {"name": "Ok", "strict": True, "schema": SCHEMA}}
+	assert primary.calls.last.request.headers["authorization"] == "Bearer key-a"
+	assert not fallback.called
+
+
+@respx.mock
+async def test_slow_first_token_switches_to_fallback(llm):
+	respx.post(PRIMARY_URL).mock(return_value=sse('{"ok": true}', first_delay=1.0))
+	fallback = respx.post(FALLBACK_URL).mock(return_value=sse('{"ok": true}'))
+	result = await complete(llm)
+	assert (result.provider, result.model) == ("fallback", "fast-model")
+	assert "enable_thinking" not in json.loads(fallback.calls.last.request.content)
+
+
+@respx.mock
+async def test_no_response_headers_in_time_switches_to_fallback(llm):
+	async def stall(request):
+		await asyncio.sleep(1.0)
+		return sse('{"ok": true}')
+
+	respx.post(PRIMARY_URL).mock(side_effect=stall)
+	respx.post(FALLBACK_URL).mock(return_value=sse('{"ok": true}'))
+	assert (await complete(llm)).provider == "fallback"
+
+
+@respx.mock
+async def test_bad_json_switches_to_fallback(llm):
+	respx.post(PRIMARY_URL).mock(return_value=sse('{"ok": tru'))
+	respx.post(FALLBACK_URL).mock(return_value=sse('{"ok": true}'))
+	assert (await complete(llm)).provider == "fallback"
+
+
+@respx.mock
+async def test_both_endpoints_down_is_llm_unavailable(llm):
+	respx.post(PRIMARY_URL).mock(return_value=httpx.Response(503))
+	respx.post(FALLBACK_URL).mock(side_effect=httpx.ConnectError("down"))
+	with pytest.raises(LLMError) as raised:
+		await complete(llm)
+	assert (raised.value.code, raised.value.provider, raised.value.model) == ("llm_unavailable", "fallback", "fast-model")
+
+
+@respx.mock
+async def test_both_endpoints_invalid_is_llm_invalid_output(llm):
+	respx.post(PRIMARY_URL).mock(return_value=sse("[]"))
+	respx.post(FALLBACK_URL).mock(return_value=sse("nope"))
+	with pytest.raises(LLMError) as raised:
+		await complete(llm)
+	assert raised.value.code == "llm_invalid_output"
+
+
+@respx.mock
+async def test_non_retryable_validation_failure_stops_without_fallback(llm):
+	respx.post(PRIMARY_URL).mock(return_value=sse('{"ok": true}'))
+	fallback = respx.post(FALLBACK_URL).mock(return_value=sse('{"ok": true}'))
+
+	def reject(text: str):
+		raise InvalidOutput("map needs 5 to 10 nodes, got 2")
+
+	with pytest.raises(LLMError) as raised:
+		await complete(llm, reject)
+	assert (raised.value.code, raised.value.provider) == ("llm_invalid_output", "asi-one")
+	assert not fallback.called
+
+
+@respx.mock
+async def test_without_a_fallback_the_primary_failure_is_final():
+	respx.post(PRIMARY_URL).mock(return_value=httpx.Response(429))
+	only = LLM(PRIMARY, None, first_token_timeout=0.3)
+	with pytest.raises(LLMError) as raised:
+		await complete(only)
+	await only.aclose()
+	assert (raised.value.code, raised.value.provider) == ("llm_unavailable", "asi-one")
+
+
+def test_endpoints_come_from_the_environment(monkeypatch):
+	for name in ("ASI_ONE_API_KEY", "ASI_ONE_BASE_URL", "ASI_ONE_MODEL", "FALLBACK_BASE_URL", "FALLBACK_API_KEY", "FALLBACK_MODEL"):
+		monkeypatch.delenv(name, raising=False)
+	with pytest.raises(RuntimeError, match="ASI_ONE_API_KEY"):
+		endpoints_from_env()
+	monkeypatch.setenv("ASI_ONE_API_KEY", "k")
+	monkeypatch.setenv("FALLBACK_BASE_URL", "https://fallback.test/v1")
+	primary, fallback = endpoints_from_env()
+	assert (primary.base_url, primary.model, primary.extra_body, fallback) == ("https://api.asi1.ai/v1", "asi1-mini", {"enable_thinking": False}, None)
+	monkeypatch.setenv("FALLBACK_API_KEY", "f")
+	monkeypatch.setenv("FALLBACK_MODEL", "fast")
+	monkeypatch.setenv("ASI_ONE_BASE_URL", "http://127.0.0.1:8799/v1")
+	primary, fallback = endpoints_from_env()
+	assert primary.base_url == "http://127.0.0.1:8799/v1"
+	assert fallback == Endpoint("fallback", "https://fallback.test/v1", "f", "fast")
+
+
+def _walk(schema):
+	yield schema
+	for key, value in schema.items():
+		if key in ("properties", "$defs"):
+			for child in value.values():
+				yield from _walk(child)
+		elif isinstance(value, dict):
+			yield from _walk(value)
+		elif isinstance(value, list):
+			for item in value:
+				if isinstance(item, dict):
+					yield from _walk(item)
+
+
+def test_strict_schema_closes_every_object_and_requires_every_field():
+	schema = strict_json_schema(ArchitectureMap)
+	objects = [node for node in _walk(schema) if node.get("type") == "object"]
+	assert len(objects) == 5
+	for node in objects:
+		assert node["additionalProperties"] is False
+		assert node["required"] == list(node["properties"])
+	assert not any({"title", "default"} & node.keys() for node in _walk(schema))
+	assert set(schema["$defs"]) == {"FileRef", "GraphNode", "GraphEdge", "TourStep"}
+	refs = {node["$ref"] for node in _walk(schema) if "$ref" in node}
+	assert refs == {f"#/$defs/{name}" for name in ("FileRef", "GraphNode", "GraphEdge", "TourStep")}
+	assert list(schema["$defs"]["GraphEdge"]["properties"]) == ["id", "from", "to", "kind", "label", "evidence"]
+	assert schema["$defs"]["FileRef"]["properties"]["startLine"] == {"anyOf": [{"type": "integer"}, {"type": "null"}]}
+	assert schema["$defs"]["TourStep"]["properties"]["index"] == {"enum": [1, 2, 3, 4, 5], "type": "integer"}
+
+
+def test_strict_audit_schema_leaves_node_ids_to_the_coordinator():
+	finding = strict_json_schema(AuditReport, exclude={"Finding": {"nodeIds"}})["$defs"]["Finding"]
+	assert "nodeIds" not in finding["properties"]
+	assert finding["required"] == ["id", "type", "category", "severity", "title", "detail", "evidence"]
+	assert finding["properties"]["severity"] == {"anyOf": [{"enum": ["low", "medium", "high"], "type": "string"}, {"type": "null"}]}
+
+
+def test_texts_schema_pins_the_exact_keys():
+	assert texts_schema(["headline", "nodes.0.label"]) == {
+		"type": "object",
+		"properties": {"headline": {"type": "string"}, "nodes.0.label": {"type": "string"}},
+		"required": ["headline", "nodes.0.label"],
+		"additionalProperties": False,
+	}
+
+
+def test_strict_schema_leaves_the_cached_model_schema_untouched():
+	before = json.dumps(ArchitectureMap.schema(), sort_keys=True)
+	strict_json_schema(ArchitectureMap)
+	strict_json_schema(ArchitectureMap)
+	assert json.dumps(ArchitectureMap.schema(), sort_keys=True) == before
+	assert "definitions" in ArchitectureMap.schema()

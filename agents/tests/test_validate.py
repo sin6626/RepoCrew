@@ -205,3 +205,10 @@ def test_localize_rejects_missing_or_extra_keys(flask_en):
 	assert raised.value.retryable is True
 	with pytest.raises(InvalidOutput, match="keys differ"):
 		with_texts(flask_en.map, texts | {"nodes.10.label": "extra"})
+
+
+def test_shuffled_tour_comes_back_in_index_order(flask_en, flask_snapshot):
+	shuffled = flask_en.map.copy(update={"tour": list(reversed(flask_en.map.tour))})
+	result = repair_map(shuffled, flask_snapshot, "en")
+	assert [step.index for step in result.value.tour] == [1, 2, 3, 4, 5]
+	assert (result.value, result.notes) == (flask_en.map, [])
