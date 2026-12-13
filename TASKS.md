@@ -192,7 +192,7 @@
 		- 4 张正交截图：1440 浅色 zh、1440 暗色 en、375 浅色 ja、375 暗色 ko，放 `.workflow/sweep/selfcheck/U1/`。
 	- 延后实测（G-C）：生产环境停掉 Mac Mini 服务后预设 1 秒出图。
 
-- [ ] **U2** `[UI]` 制图台画布与 J2 直播页（原 T18 和 T19）
+- [x] **U2** `[UI]` 制图台画布与 J2 直播页（原 T18 和 T19）
 	- 范围：`web/src/components/canvas/`、`titleblock/`、`notes/`、`banners/`、`errors/`、`web/src/components/AgentText.tsx`、`web/src/i18n/*.ts`。
 	- 设计依据：高速迭代免 Ryugi 画板，按 `TechStack.md` 方向 A 制图台双主题规范直接实现，并在真实浏览器里自查。本条对应 6.4 和 6.6 的节点卡、连线、标题栏、说明栏。
 	- 内容：`<ReactFlow forceColorMode={resolvedTheme}>`；节点卡 240×88；窄角实心箭头；连线标签打断连线；两层网格；缩放 0.25 到 2；**适应视图**；非焦点节点变 `construction` 虚线框。标题栏（形状和笔色、地址缩略加复制、耗时、模型名、图号 `fullName@短 sha`、回放标签、`Coordinator ↗`）；说明栏用 `<AgentText>`；**实时重跑**；**在 ASI:One 与 @repocrew 对话** 与复制提示词；覆盖率横幅、`stale` 横幅、语言回退提示（`analysis.lang` 与请求语言不同时）；每个错误码的错误卡。数据全部来自 `useRepoRun`、`graph.ts`、`links.ts`、`agents.ts`。
