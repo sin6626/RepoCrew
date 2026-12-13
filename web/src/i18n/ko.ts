@@ -27,4 +27,53 @@ export const ko = {
 		retry: "다시 시도",
 		wait: "{seconds}초 기다리기",
 	},
+	theme: {
+		toDark: "청사진으로 전환",
+		toLight: "백지 도면으로 전환",
+	},
+	topbar: {
+		home: "RepoCrew 홈",
+		language: "언어",
+	},
+	home: {
+		title: "공개 GitHub 저장소를 시스템 도면으로",
+		lede: "Fetch.ai에서 실행되는 세 에이전트가 실제 소스를 읽습니다. Scout가 파일을 측량하고, Architect가 시스템 도면과 5단계 투어를 그리고, Auditor가 장점과 위험을 표시합니다.",
+		field: "저장소",
+		placeholder: "owner/repo",
+		hint: "owner/repo 또는 github.com 링크. 브랜치 링크는 기본 브랜치로 분석합니다.",
+		submit: "분석하기",
+		presets: "준비된 도면",
+		preset: {
+			uagents: "Python · Fetch.ai 에이전트 프레임워크",
+			flask: "Python · 웹 프레임워크",
+			hono: "TypeScript · 엣지용 웹 프레임워크",
+			umami: "TypeScript · 개인정보 중심 웹 분석",
+		},
+		crew: {
+			title: "Fetch.ai의 에이전트",
+			scout: "측량",
+			architect: "제도",
+			auditor: "검토",
+			profile: "Agentverse의 {name} 프로필",
+		},
+	},
+	tour: {
+		treeRef: "브랜치 링크는 기본 브랜치로 분석했습니다.",
+		phase: {
+			idle: "대기 중",
+			resolving: "불러오는 중",
+			scouting: "측량 중",
+			analyzing: "제도와 검토 중",
+			localizing: "번역 중",
+			cached: "다시 보기",
+			stale: "다시 보기, 이전 커밋",
+			done: "실시간",
+			partial: "일부 완료",
+			failed: "실패",
+		},
+	},
+	notFound: {
+		title: "이 주소에는 도면이 없습니다",
+		back: "처음으로",
+	},
 } satisfies Dict;

@@ -1,4 +1,4 @@
-// Logic-layer keys only (error codes, recovery actions, language names). UI tasks add their own keys in all four files.
+// Logic-layer keys (languages, errors, actions) come from Main; UI keys follow. Every key exists in all four files.
 export const en = {
 	languages: {
 		en: "English",
@@ -25,6 +25,55 @@ export const en = {
 		use_cached: "Use the cached result",
 		retry: "Retry",
 		wait: "Wait {seconds} s",
+	},
+	theme: {
+		toDark: "Switch to Blueprint",
+		toLight: "Switch to Paper",
+	},
+	topbar: {
+		home: "RepoCrew home",
+		language: "Language",
+	},
+	home: {
+		title: "Map any public GitHub repository",
+		lede: "Three agents on Fetch.ai read the real source. Scout surveys the files, Architect draws the system and a 5-step tour, Auditor marks strengths and risks.",
+		field: "Repository",
+		placeholder: "owner/repo",
+		hint: "owner/repo or a github.com link. Branch links use the default branch.",
+		submit: "Analyze",
+		presets: "Preset drawings",
+		preset: {
+			uagents: "Python · Fetch.ai agent framework",
+			flask: "Python · web framework",
+			hono: "TypeScript · web framework for the edge",
+			umami: "TypeScript · privacy-focused web analytics",
+		},
+		crew: {
+			title: "Agents on Fetch.ai",
+			scout: "Surveyed",
+			architect: "Drawn",
+			auditor: "Checked",
+			profile: "{name} on Agentverse",
+		},
+	},
+	tour: {
+		treeRef: "Branch links are analyzed on the default branch.",
+		phase: {
+			idle: "Waiting",
+			resolving: "Loading",
+			scouting: "Surveying",
+			analyzing: "Drawing and checking",
+			localizing: "Translating",
+			cached: "Replay",
+			stale: "Replay, older commit",
+			done: "Live",
+			partial: "Partial",
+			failed: "Failed",
+		},
+	},
+	notFound: {
+		title: "No drawing at this address",
+		back: "Back to the start",
 	},
 };
 

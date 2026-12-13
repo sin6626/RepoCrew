@@ -1,1 +1,5 @@
+/* React Flow ships its styles in @layer xyflow; declaring it first keeps it below Tailwind's layers and our tokens. */
+@layer xyflow;
+@import "@xyflow/react/dist/style.css";
 @import "tailwindcss";
+@import "./theme/tokens.css";

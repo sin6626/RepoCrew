@@ -27,4 +27,53 @@ export const zh = {
 		retry: "重试",
 		wait: "等待 {seconds} 秒",
 	},
+	theme: {
+		toDark: "切换到蓝晒夜图",
+		toLight: "切换到暖白图纸",
+	},
+	topbar: {
+		home: "RepoCrew 首页",
+		language: "语言",
+	},
+	home: {
+		title: "把公开 GitHub 仓库画成系统图",
+		lede: "三位运行在 Fetch.ai 上的专家读真实源码：Scout 测绘文件，Architect 绘制系统图和 5 步导览，Auditor 圈出亮点和槽点。",
+		field: "仓库",
+		placeholder: "owner/repo",
+		hint: "支持 owner/repo 或 github.com 链接；分支链接按默认分支分析。",
+		submit: "开始分析",
+		presets: "预设图纸",
+		preset: {
+			uagents: "Python · Fetch.ai 的 Agent 框架",
+			flask: "Python · Web 框架",
+			hono: "TypeScript · 面向边缘运行时的 Web 框架",
+			umami: "TypeScript · 注重隐私的网站统计",
+		},
+		crew: {
+			title: "Fetch.ai 上的专家",
+			scout: "测绘",
+			architect: "绘制",
+			auditor: "审核",
+			profile: "{name} 的 Agentverse 资料页",
+		},
+	},
+	tour: {
+		treeRef: "分支链接已按默认分支分析。",
+		phase: {
+			idle: "等待中",
+			resolving: "加载中",
+			scouting: "测绘中",
+			analyzing: "绘制与审核中",
+			localizing: "翻译中",
+			cached: "回放",
+			stale: "回放，旧 commit",
+			done: "实时",
+			partial: "部分完成",
+			failed: "失败",
+		},
+	},
+	notFound: {
+		title: "这个地址没有图纸",
+		back: "回到首页",
+	},
 } satisfies Dict;

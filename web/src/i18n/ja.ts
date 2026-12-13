@@ -27,4 +27,53 @@ export const ja = {
 		retry: "再試行",
 		wait: "{seconds} 秒待つ",
 	},
+	theme: {
+		toDark: "青焼きに切り替え",
+		toLight: "白図面に切り替え",
+	},
+	topbar: {
+		home: "RepoCrew ホーム",
+		language: "言語",
+	},
+	home: {
+		title: "公開 GitHub リポジトリをシステム図に",
+		lede: "Fetch.ai 上の 3 つのエージェントが実際のソースを読みます。Scout が測量し、Architect がシステム図と 5 ステップのツアーを描き、Auditor が長所とリスクに印を付けます。",
+		field: "リポジトリ",
+		placeholder: "owner/repo",
+		hint: "owner/repo または github.com のリンク。ブランチのリンクはデフォルトブランチで解析します。",
+		submit: "解析する",
+		presets: "プリセット図面",
+		preset: {
+			uagents: "Python · Fetch.ai のエージェントフレームワーク",
+			flask: "Python · Web フレームワーク",
+			hono: "TypeScript · エッジ向け Web フレームワーク",
+			umami: "TypeScript · プライバシー重視のアクセス解析",
+		},
+		crew: {
+			title: "Fetch.ai 上のエージェント",
+			scout: "測量",
+			architect: "作図",
+			auditor: "検図",
+			profile: "Agentverse の {name} プロフィール",
+		},
+	},
+	tour: {
+		treeRef: "ブランチのリンクはデフォルトブランチで解析しました。",
+		phase: {
+			idle: "待機中",
+			resolving: "読み込み中",
+			scouting: "測量中",
+			analyzing: "作図と検図の最中",
+			localizing: "翻訳中",
+			cached: "リプレイ",
+			stale: "リプレイ、古いコミット",
+			done: "ライブ",
+			partial: "一部完了",
+			failed: "失敗",
+		},
+	},
+	notFound: {
+		title: "このアドレスに図面はありません",
+		back: "トップに戻る",
+	},
 } satisfies Dict;

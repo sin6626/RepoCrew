@@ -1,0 +1,264 @@
+/* TechStack 6.2: 20 semantic tokens, same names in both themes. Components only use var(--token) or the classes below. */
+:root,
+[data-theme="light"] {
+	color-scheme: light;
+	--paper: #F4F2EC; --sheet: #FBFAF6; --grid-minor: #E9E5DB; --grid-major: #DDD8CC; --hairline: #CFCABE;
+	--control-border: #8C877C; --ink-1: #1C1B18; --ink-2: #55524A; --ink-3: #6B675F;
+	--pen-scout: #2D6A9F; --pen-architect: #1C1B18; --pen-auditor: #B8361F; --construction: #A9C4DC;
+	--approve-green: #2F6F45; --code-number: #7A5C1E; --node-border: #1C1B18; --edge: #55524A;
+	--focus-ring: #2D6A9F; --code-cite-bg: #F7E9E3; --scrim: #1C1B1852;
+}
+[data-theme="dark"] {
+	color-scheme: dark;
+	--paper: #0E2136; --sheet: #132B44; --grid-minor: #18324D; --grid-major: #1F3D5C; --hairline: #2A4B6B;
+	--control-border: #6A8BAB; --ink-1: #E9EEF3; --ink-2: #B3C3D3; --ink-3: #8DA3B8;
+	--pen-scout: #7CC6E0; --pen-architect: #E9EEF3; --pen-auditor: #F28B72; --construction: #3D6284;
+	--approve-green: #8ACB9F; --code-number: #E0B872; --node-border: #B3C3D3; --edge: #8DA3B8;
+	--focus-ring: #7CC6E0; --code-cite-bg: #1B3552; --scrim: #050C1499;
+}
+
+/* TechStack 6.8: Latin faces only claim Latin code points, so CJK quotes, ellipses and middle dots use the CJK font. */
+@font-face {
+	font-family: "RC Plex Sans";
+	font-style: normal;
+	font-display: swap;
+	font-weight: 100 700;
+	src: url("@fontsource-variable/ibm-plex-sans/files/ibm-plex-sans-latin-wght-normal.woff2") format("woff2-variations");
+	unicode-range: U+0000-00FF, U+2122;
+}
+@font-face {
+	font-family: "RC Plex Sans";
+	font-style: normal;
+	font-display: swap;
+	font-weight: 100 700;
+	src: url("@fontsource-variable/ibm-plex-sans/files/ibm-plex-sans-latin-ext-wght-normal.woff2") format("woff2-variations");
+	unicode-range: U+0100-024F;
+}
+@font-face {
+	font-family: "RC Plex Mono";
+	font-style: normal;
+	font-display: swap;
+	font-weight: 400;
+	src: url("@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2") format("woff2");
+	unicode-range: U+0000-00FF, U+2122;
+}
+@font-face {
+	font-family: "RC Plex Mono";
+	font-style: normal;
+	font-display: swap;
+	font-weight: 500;
+	src: url("@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-500-normal.woff2") format("woff2");
+	unicode-range: U+0000-00FF, U+2122;
+}
+
+@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
+
+@theme inline {
+	--color-*: initial;
+	--color-paper: var(--paper);
+	--color-sheet: var(--sheet);
+	--color-grid-minor: var(--grid-minor);
+	--color-grid-major: var(--grid-major);
+	--color-hairline: var(--hairline);
+	--color-control-border: var(--control-border);
+	--color-ink-1: var(--ink-1);
+	--color-ink-2: var(--ink-2);
+	--color-ink-3: var(--ink-3);
+	--color-pen-scout: var(--pen-scout);
+	--color-pen-architect: var(--pen-architect);
+	--color-pen-auditor: var(--pen-auditor);
+	--color-construction: var(--construction);
+	--color-approve-green: var(--approve-green);
+	--color-code-number: var(--code-number);
+	--color-node-border: var(--node-border);
+	--color-edge: var(--edge);
+	--color-focus-ring: var(--focus-ring);
+	--color-code-cite-bg: var(--code-cite-bg);
+	--color-scrim: var(--scrim);
+
+	--font-mono: "RC Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+	/* 6.8 type scale; line heights differ for CJK (6.9), see --lh-* below. */
+	--text-*: initial;
+	--text-11: 11px;
+	--text-11--line-height: 16px;
+	--text-12: 12px;
+	--text-12--line-height: var(--lh-12);
+	--text-14: 14px;
+	--text-14--line-height: var(--lh-14);
+	--text-16: 16px;
+	--text-16--line-height: var(--lh-16);
+	--text-20: 20px;
+	--text-20--line-height: var(--lh-20);
+	--text-28: 28px;
+	--text-28--line-height: var(--lh-28);
+
+	--tracking-title: var(--title-tracking);
+	--tracking-label: 0.08em;
+
+	--radius-*: initial;
+	--radius-xs: 2px;
+	--shadow-*: initial;
+}
+
+:root {
+	--font-latin: "RC Plex Sans";
+	--lh-12: 16px; --lh-14: 20px; --lh-16: 24px; --lh-20: 28px; --lh-28: 36px;
+	--title-tracking: -0.02em;
+}
+:root:lang(zh),
+:root:lang(ja),
+:root:lang(ko) {
+	--lh-12: 20px; --lh-14: 22px; --lh-16: 26px; --lh-20: 32px; --lh-28: 40px;
+	--title-tracking: 0;
+}
+
+@layer base {
+	/* The root stays 16px: Tailwind's spacing is rem-based, and 4px steps need 1rem = 16px. Body text is 14px. */
+	html {
+		font-family: var(--font-latin), system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+		background: var(--paper);
+		color: var(--ink-1);
+		text-autospace: normal;
+		text-spacing-trim: trim-start;
+		-webkit-text-size-adjust: 100%;
+	}
+	body {
+		font-size: 14px;
+		line-height: var(--lh-14);
+	}
+	/* 6.9: one stack per language, so a shared Han code point keeps its own glyph shape. Only elements that carry `lang`. */
+	:root:lang(zh),
+	[lang]:lang(zh) {
+		font-family: var(--font-latin), "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", sans-serif;
+	}
+	:root:lang(ja),
+	[lang]:lang(ja) {
+		font-family: var(--font-latin), "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic UI", Meiryo, sans-serif;
+		line-break: strict;
+		/* Japanese has no spaces: break between phrases, not inside a word (Chromium; others ignore it). */
+		word-break: auto-phrase;
+	}
+	:root:lang(ko),
+	[lang]:lang(ko) {
+		font-family: var(--font-latin), "Pretendard Variable", Pretendard, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif;
+		word-break: keep-all;
+		/* Korean attaches particles to Latin words ("Scout가"); autospace is for Chinese and Japanese only. */
+		text-autospace: no-autospace;
+	}
+	[data-theme="dark"] body {
+		-webkit-font-smoothing: antialiased;
+		-moz-osx-font-smoothing: grayscale;
+	}
+	:focus-visible {
+		outline: 2px solid var(--focus-ring);
+		outline-offset: 2px;
+	}
+	::selection {
+		background: color-mix(in srgb, var(--pen-scout) 24%, transparent);
+	}
+	h1,
+	h2 {
+		text-wrap: balance;
+	}
+
+	p {
+		text-wrap: pretty;
+	}
+}
+
+/* Drawing paper: 24px minor and 120px major lines (6.4 uses the same two tokens on the canvas). */
+@utility paper-grid {
+	background-color: var(--paper);
+	background-image:
+		linear-gradient(var(--grid-major) 1px, transparent 1px),
+		linear-gradient(90deg, var(--grid-major) 1px, transparent 1px),
+		linear-gradient(var(--grid-minor) 1px, transparent 1px),
+		linear-gradient(90deg, var(--grid-minor) 1px, transparent 1px);
+	background-size: 120px 120px, 120px 120px, 24px 24px, 24px 24px;
+}
+
+/* 6.8: Latin labels are mono 11px caps with +0.08em; CJK labels keep the body face, 12px, no tracking. */
+@utility drawing-label {
+	font-family: var(--font-mono);
+	font-size: 11px;
+	line-height: 16px;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	color: var(--ink-3);
+	&:lang(zh),
+	&:lang(ja),
+	&:lang(ko) {
+		font-family: inherit;
+		font-size: 12px;
+		letter-spacing: 0;
+	}
+}
+
+/* 6.5: a theme switch never animates colors in place, so no element shows the old color mid-transition. */
+[data-theme-switching] *,
+[data-theme-switching] *::before,
+[data-theme-switching] *::after {
+	transition: none !important;
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+	animation-duration: 180ms;
+}
+
+/* 6.4: React Flow reads these; forceColorMode only stops it from following the system on its own. */
+.react-flow {
+	--xy-background-color: var(--paper);
+	--xy-node-background-color: var(--sheet);
+	--xy-node-color: var(--ink-1);
+	--xy-node-border: 1.25px solid var(--node-border);
+	--xy-node-border-radius: 2px;
+	--xy-node-boxshadow-hover: none;
+	--xy-node-boxshadow-selected: 0 0 0 2px var(--focus-ring);
+	--xy-edge-stroke: var(--edge);
+	--xy-edge-stroke-width: 1.25;
+	--xy-edge-stroke-selected: var(--ink-1);
+	--xy-edge-label-color: var(--ink-2);
+	--xy-edge-label-background-color: var(--paper);
+	--xy-handle-background-color: var(--ink-2);
+	--xy-handle-border-color: var(--sheet);
+	--xy-controls-button-background-color: var(--sheet);
+	--xy-controls-button-background-color-hover: var(--paper);
+	--xy-controls-button-color: var(--ink-1);
+	--xy-controls-button-color-hover: var(--ink-1);
+	--xy-controls-button-border-color: var(--control-border);
+	--xy-controls-box-shadow: none;
+	--xy-selection-background-color: color-mix(in srgb, var(--pen-scout) 10%, transparent);
+	--xy-selection-border: 1px dashed var(--pen-scout);
+	--xy-attribution-background-color: transparent;
+}
+/* .react-flow already paints the paper; each grid layer only draws lines, so the major layer never hides the minor one. */
+.rc-grid-minor {
+	--xy-background-color: transparent;
+	--xy-background-pattern-lines-color: var(--grid-minor);
+}
+.rc-grid-major {
+	--xy-background-color: transparent;
+	--xy-background-pattern-lines-color: var(--grid-major);
+}
+
+/* 6.3: every token span carries both colors; the theme switch is pure CSS, never a re-highlight. */
+[data-theme="light"] .shiki,
+[data-theme="light"] .shiki span {
+	color: var(--shiki-light);
+	font-style: var(--shiki-light-font-style);
+	font-weight: var(--shiki-light-font-weight);
+}
+[data-theme="dark"] .shiki,
+[data-theme="dark"] .shiki span {
+	color: var(--shiki-dark);
+	font-style: var(--shiki-dark-font-style);
+	font-weight: var(--shiki-dark-font-weight);
+}
+.shiki {
+	background: var(--sheet);
+}
+.line[data-cited] {
+	background: var(--code-cite-bg);
+	box-shadow: inset 2px 0 0 var(--pen-auditor);
+}

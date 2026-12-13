@@ -3,6 +3,27 @@
 	<head>
 		<meta charset="UTF-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		<meta name="color-scheme" content="light dark" />
+		<meta name="theme-color" content="#F4F2EC" />
+		<!-- The site ships its own dark theme; Dark Reader would otherwise repaint it a second time. -->
+		<meta name="darkreader-lock" />
+		<!-- TechStack 6.5: pick the theme before any stylesheet, so the first frame is already the right paper. -->
+		<script>
+			(function () {
+				try {
+					var t = localStorage.getItem("repocrew.theme");
+					if (t !== "light" && t !== "dark") t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+					var d = document.documentElement;
+					d.setAttribute("data-theme", t);
+					d.style.colorScheme = t;
+					document.querySelector('meta[name="theme-color"]').content = t === "dark" ? "#0E2136" : "#F4F2EC";
+				} catch (e) {}
+			})();
+		</script>
+		<style>
+			html { background: #F4F2EC; }
+			html[data-theme="dark"] { background: #0E2136; }
+		</style>
 		<title>RepoCrew</title>
 	</head>
 	<body>
