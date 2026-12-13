@@ -206,7 +206,7 @@
 		- 切换主题后视口不动。
 		- 4 张正交截图放 `.workflow/sweep/selfcheck/U2/`。
 
-- [ ] **U3** `[UI]` 修订表、节点详图抽屉与 5 步导览（原 T20 和 T21）
+- [x] **U3** `[UI]` 修订表、节点详图抽屉与 5 步导览（原 T20 和 T21）
 	- 范围：`web/src/components/revisions/`、`drawer/`、`tour/`、`web/src/theme/shiki.ts`、`web/src/i18n/*.ts`。
 	- 设计依据：高速迭代免 Ryugi 画板，按 `TechStack.md` 方向 A 制图台双主题规范直接实现，并在真实浏览器里自查。本条对应 6.3、6.6 的修订表、抽屉、导览和 6.7。
 	- 内容：修订表（**重试** 调用 `retryAuditor()`）；静态修订云；Base UI Drawer 440px，Shiki 用 `shiki/core` 加 JS 正则引擎、语言包按扩展名懒加载、双主题靠 CSS 变量，引用行用 `citedLines()`；没有片段时只显示 `fileUrl()` 链接和「未读取该文件源码」；上下游高亮用 `neighborhood()`。导览状态全部来自 `tour.ts`：详图索引圈、左下讲解面板固定 6 行高、按钮固定在面板左缘、键盘 ← → 空格 Esc、`fitView` smooth 720ms、减少动态效果时直接跳转、点节点立即打断。
