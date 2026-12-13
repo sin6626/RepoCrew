@@ -36,33 +36,41 @@ RepoCrew/
 │   │   ├── bridge.py               aiohttp 桥接，127.0.0.1:8787
 │   │   ├── chat.py                 Chat Protocol、聊天卡片模板
 │   │   ├── fetch_users_ping.py     官方遥测，从 shipmas-starter 原样复制
-│   │   ├── config.py               环境变量读取
+│   │   ├── config.py               环境变量读取，dev 与 prod 两套 profile
 │   │   └── coordinator.py  scout.py  architect.py  auditor.py   四个进程入口
 │   ├── scripts/                    export_schema.py、print_addresses.py、warm_presets.py、gate_asi_one.py
-│   ├── tests/                      pytest；tests/fixtures/ 放离线快照和 LLM 响应
+│   ├── tests/                      pytest；tests/fixtures/ 放离线快照和 LLM 响应；fake_llm.py 是假 LLM 服务
 │   ├── requirements.txt
-│   └── .env.example
+│   ├── .env.example                只含占位符，入库
+│   ├── .env                        prod profile 的密钥和 4 个永久 seed，不入库
+│   └── .env.dev                    dev profile 的固定测试 seed，不入库
 ├── web/                            Cloudflare Pages 项目根目录
 │   ├── index.html                  防 FOUC 脚本；生产构建注入 /u.js
 │   ├── functions/                  [Main] Pages Functions：api/、badge/（v2）
 │   ├── public/                     _headers、字体切片
 │   ├── src/
-│   │   ├── lib/                    [Main] 受保护逻辑层：contract.gen.ts、api.ts、useRunEvents.ts、route.ts、
-│   │   │                           repoInput.ts、errors.ts、graph.ts、tour.ts、i18n.ts
-│   │   ├── i18n/                   [UI] 四语字典 en.ts、zh.ts、ja.ts、ko.ts
+│   │   ├── lib/                    [Main] 受保护逻辑层：contract.gen.ts、api.ts、useRunEvents.ts、run.ts、route.ts、
+│   │   │                           repoInput.ts、errors.ts、graph.ts、tour.ts、links.ts、agents.ts、i18n.ts
+│   │   ├── i18n/                   四语字典 en.ts、zh.ts、ja.ts、ko.ts；Main 种逻辑层用的键，UI 可以加键
 │   │   ├── theme/                  [UI] 主题 store、tokens.css、Shiki 双主题
 │   │   ├── components/             [UI] 页面组件；components/ui/ 放 shadcn 复制来的组件
 │   │   └── main.tsx  App.tsx
-│   ├── scripts/                    check-i18n.ts、check-hex.sh
+│   ├── scripts/                    [Main] check-i18n.ts、check-hex.sh
 │   └── package.json  vite.config.ts  tsconfig.json  wrangler.toml
 ├── shared/
 │   ├── contract.schema.json        由 agents/scripts/export_schema.py 从 models.py 生成，不手改
 │   └── fixtures/                   Python 测试产出的样例 Analysis，前端开发和测试共用
-├── ops/
-│   ├── launchd/                    5 个 plist：4 个 Agent 加 cloudflared
-│   ├── cloudflared/config.example.yml
-│   └── check-contract.sh           重新生成 schema 和 TS 类型，git diff 必须为空
-├── .github/workflows/gate-us-egress.yml   闸门 G2
+├── ops/                            [Main] 全部运维与检查脚本
+│   ├── check.sh                    聚合检查，每条任务验收的第一行
+│   ├── run-agent.sh                与主机无关的 Agent 启动脚本，plist 只是它的薄封装
+│   ├── probe-egress.sh             出网时延探针，报告写 .workflow/gates/g0-egress.md
+│   ├── check-contract.sh           重新生成 schema 和 TS 类型，git diff 必须为空
+│   ├── seed-local-kv.sh            把 shared/fixtures 灌进 wrangler 本地 KV
+│   ├── dev-up.sh  dev-down.sh      一条命令起停假 LLM、4 个 dev Agent 和 wrangler pages dev
+│   ├── gate-cold-start.sh          闸门 G2 的测量脚本，本机基线和 GitHub Actions 共用
+│   ├── launchd/                    plist：4 个 Agent 加 cloudflared
+│   └── cloudflared/config.example.yml
+├── .github/workflows/gate-us-egress.yml   闸门 G2，只能 workflow_dispatch 手动触发
 └── .workflow/                      config.md；gates/ 放实测报告
 ```
 
@@ -88,6 +96,7 @@ RepoCrew/
 | `pytest` | `==9.2.0` | 测试 |
 | `pytest-asyncio` | `==1.5.0` | 测异步处理函数 |
 | `respx` | `==0.23.1` | 拦截 `httpx`，离线模拟 GitHub 和 LLM，包括限流、409、超时、坏 JSON 和注入快照 |
+| `certifi` | 与 `httpx` 依赖解析出的版本一致，精确锁定 | python.org 版 Python 不读 macOS 钥匙串，没跑过 `Install Certificates.command` 时标准库 `urllib`（遥测用）会报证书错误。`config.py` 在 `SSL_CERT_FILE` 未设置时把它指向 `certifi.where()` |
 
 不引入：`uagents[llm]` 附带的 `litellm`、任何 Web 框架（`aiohttp` 已经够用）、任何数据库。
 
@@ -103,7 +112,25 @@ RepoCrew/
 
 - 专家之间用 `RulesBasedResolver`，把每个专家的 `agent1q...` 地址映射到 `http://127.0.0.1:<port>/submit`。
 - uAgents 的 ASGI 服务把监听地址写死成 `0.0.0.0`（`uagents/asgi.py` 的 `HOST`），专家端口在局域网可见。家用 NAT 后面不会暴露到公网。打开 macOS 防火墙的隐身模式，并确认路由器没有端口转发。
-- 四个 seed 分别为 `COORDINATOR_SEED`、`SCOUT_SEED`、`ARCHITECT_SEED`、`AUDITOR_SEED`，只存在 `agents/.env`。
+- 四个 seed 分别为 `COORDINATOR_SEED`、`SCOUT_SEED`、`ARCHITECT_SEED`、`AUDITOR_SEED`，只存在 `agents/.env`。Sin 把它们另存一份进密码管理器；seed 丢了地址就永久变了。
+- `llm.py` 和 `github.py` 各持有一个进程级的长连接客户端。新建连接要多花约 0.6 秒，复用后「首 token 3 秒」才有余量。
+
+### 3.2.1 dev 与 prod 两套 profile
+
+`REPOCREW_PROFILE` 决定 Agent 用哪套配置。开发联调一律用 `dev`，常驻生产进程用 `prod`。两套 profile 可以在同一台 Mac Mini 上同时运行，互不抢端口、不抢 Mailbox 消息、不共用缓存。
+
+| 项 | `prod` | `dev` |
+| --- | --- | --- |
+| 端口 | 8000 到 8003，桥接 8787 | 8100 到 8103，桥接 8797 |
+| Mailbox | 只有 `Coordinator` 开 | 全部不开 |
+| 环境文件 | `agents/.env`；`REPOCREW_ENV_FILE` 可覆盖 | `agents/.env.dev`；`REPOCREW_ENV_FILE` 可覆盖 |
+| seed | 4 个高熵随机永久 seed | 4 个固定测试 seed |
+| 缓存目录 | `REPOCREW_CACHE_DIR`，默认 `~/Library/Application Support/RepoCrew/cache` | `REPOCREW_CACHE_DIR`，默认 `agents/.cache/` |
+| 缺 `CF_KV_API_TOKEN` | 拒绝启动 | 跳过 KV 写入并打日志 |
+| 缺 `GITHUB_TOKEN` | `Scout` 拒绝启动 | 走匿名额度 |
+| LLM 端点 | `ASI_ONE_BASE_URL` 默认 `https://api.asi1.ai/v1` | 可以指向本机 `agents/tests/fake_llm.py`，生产代码不加任何分支 |
+
+开发期跑出的结果只落在 dev 缓存目录，永远不会进入生产缓存，也就不会被当作预设回放给评委（PRD 5.8 不可覆盖）。
 
 ### 3.3 桥接服务用 aiohttp，不用 uAgents REST
 
@@ -129,11 +156,16 @@ uAgents 的 `on_rest_get` 和 `on_rest_post` 满足不了 PRD 5.1 的桥接要�
 
 ### 3.4 launchd
 
-V1-10 要求 Mac Mini 重启后不登录也能自动恢复。`~/Library/LaunchAgents` 要等用户登录才启动，所以用 `/Library/LaunchDaemons`。每个 plist 设 `UserName=sin`、`RunAtLoad=true`、`KeepAlive=true`，日志写到 `~/Library/Logs/repocrew/`。共 5 个：4 个 Agent 加 `cloudflared`。
+- 生产进程跑在独立的只读生产 worktree 里，例如 `~/RepoCrew-prod`，检出 Sin 已放行的 commit。开发工作树里写到一半的代码，永远不会被 `KeepAlive` 重启加载。
+- 生产 worktree 不重复安装依赖：`ops/run-agent.sh` 通过 `REPOCREW_PYTHON` 使用主仓库 `agents/.venv/bin/python` 的绝对路径，通过 `REPOCREW_ENV_FILE` 读主仓库的 `agents/.env`。
+- 部署就是两步：生产 worktree 切到放行的 commit，再 `launchctl kickstart -k` 对应服务。
+- 桩阶段（S1 之后到 G-B 之前）：`Coordinator` 桩用用户级 `~/Library/LaunchAgents`，不需要 `sudo`。
+- G-B 起换成 `/Library/LaunchDaemons`，因为 V1-10 要求重启后不登录也能自动恢复。每个 plist 设 `UserName=sin`、`RunAtLoad=true`、`KeepAlive=true`，日志写到 `~/Library/Logs/repocrew/`。共 5 个：4 个 Agent 加 `cloudflared`。
+- 每个 plist 只是 `ops/run-agent.sh <name>` 的薄封装，换主机时只改 plist 里的路径。
 
 ### 3.5 本机缓存
 
-- 权威缓存放 `agents/.cache/`，一个键一个 JSON 文件，键名里的 `/`、`@`、`:` 转义后做文件名。目录已在 `.gitignore`。
+- 权威缓存放 `REPOCREW_CACHE_DIR`。生产默认 `~/Library/Application Support/RepoCrew/cache`，在所有工作树之外；开发默认 `agents/.cache/`，已在 `.gitignore`。一个键一个 JSON 文件，键名里的 `/`、`@`、`:` 转义后做文件名。
 - `head:` 的 10 分钟过期用文件修改时间判断。
 - 不引入 SQLite 或 Redis。键量在几百到几千个，文件够用。
 - KV 由 `Coordinator` 用 `httpx` 调 Cloudflare REST API 写入：`PUT /accounts/{account_id}/storage/kv/namespaces/{namespace_id}/values/{key}`。
@@ -173,13 +205,33 @@ V1-10 要求 Mac Mini 重启后不登录也能自动恢复。`~/Library/LaunchAg
 | ASI:One 文档没写 structured output 能否与 `stream=True` 同时用 | 闸门 G1 实测；不能同时用时改非流式，首 token 规则改为「3 秒内没收到响应头就切换」 |
 | 生产环境没有 `GITHUB_TOKEN` | `Scout` 拒绝启动（PRD 8.1） |
 
+### 3.9 环境变量
+
+变量名以 PRD 8.6 为准。`agents/.env.example` 列出全部变量，只放占位符。
+
+| 变量 | 谁读 | 说明 |
+| --- | --- | --- |
+| `REPOCREW_PROFILE` | 全部 Agent | `dev` 或 `prod`，默认 `dev` |
+| `REPOCREW_ENV_FILE` | 全部 Agent | 覆盖环境文件路径，生产 worktree 用它指向主仓库的 `agents/.env` |
+| `REPOCREW_CACHE_DIR` | `Coordinator` | 覆盖权威缓存目录 |
+| `REPOCREW_PYTHON` | `ops/run-agent.sh` | 覆盖 Python 解释器路径 |
+| `COORDINATOR_SEED`、`SCOUT_SEED`、`ARCHITECT_SEED`、`AUDITOR_SEED` | 对应 Agent | seed，不入库，不打印 |
+| `GITHUB_TOKEN` | `Scout`、`Coordinator` | 只读公开仓库的 fine-grained token |
+| `ASI_ONE_API_KEY`、`ASI_ONE_BASE_URL`、`ASI_ONE_MODEL` | `Architect`、`Auditor` | ASI:One 的 Key、端点和模型名 |
+| `FALLBACK_API_KEY`、`FALLBACK_BASE_URL`、`FALLBACK_MODEL` | `Architect`、`Auditor` | Fallback 的 Key、端点和模型名 |
+| `BRIDGE_SECRET` | `Coordinator`、Pages Functions | 桥接共享密钥 |
+| `CF_ACCOUNT_ID`、`CF_KV_NAMESPACE_ID`、`CF_KV_API_TOKEN` | `Coordinator` | KV 写入 |
+| `MS_PROJECT_ID`、`MS_INGEST_KEY` | `Coordinator` | Merry Shipmas 遥测 |
+| `CLOUDFLARE_API_TOKEN` | 本机 `wrangler pages deploy` | Pages 编辑权限；只在部署命令的环境里出现 |
+| `VITE_MS_PROJECT_SLUG` | `web/vite.config.ts` | 生产构建注入 `/u.js` 的 `data-project` |
+
 ## 4. Cloudflare
 
 ### 4.1 组件
 
 | 组件 | 版本或配置 |
 | --- | --- |
-| Pages 项目 | 根目录 `web/`，构建命令 `pnpm build`，输出 `dist/`。没有 `404.html`，Pages 对未知路径自动回落 `index.html`，SPA 路由直接可用 |
+| Pages 项目 | 项目名 `repocrew`。**不连接 Git**，只用 `wrangler pages deploy` 直传：`pnpm -C web build`，再 `pnpm -C web exec wrangler pages deploy dist --project-name repocrew --branch main`。推送 `main` 不会触发任何部署，每次生产部署都要 Sin 放行。凭据用 `CLOUDFLARE_API_TOKEN`（Pages 编辑权限），或 Sin 在本机 `wrangler login` 一次。没有 `404.html`，Pages 对未知路径自动回落 `index.html`，SPA 路由直接可用 |
 | Pages Functions | `web/functions/`，TypeScript。只做转发、事件轮询转发和 KV 只读 |
 | KV | 一个命名空间，在 Pages 上绑定为 `REPOCREW_KV` |
 | Pages 环境变量 | `BRIDGE_URL=https://api-repocrew.sin6626.me`；`BRIDGE_SECRET` 用加密变量 |
@@ -203,9 +255,11 @@ V1-10 要求 Mac Mini 重启后不登录也能自动恢复。`~/Library/LaunchAg
 
 ### 4.4 本地开发
 
-- `wrangler pages dev` 在 8788 端口跑 Functions，本地 KV 由 wrangler 模拟。
+- `ops/dev-up.sh` 一条命令起假 LLM、4 个 dev profile 的 Agent 和 `wrangler pages dev`；`ops/dev-down.sh` 全部关掉。UI 联调只用这两个脚本，不碰 `agents/`。
+- `wrangler pages dev` 在 8788 端口跑 Functions，本地 KV 由 wrangler 模拟。`ops/seed-local-kv.sh` 用 `wrangler kv bulk put --local` 把 `shared/fixtures/` 灌进去。
 - Vite 开发服务器用 `server.proxy` 把 `/api` 和 `/badge` 转到 8788。
-- 本地 Functions 的 `BRIDGE_URL` 指向 `http://127.0.0.1:8787`。
+- 本地 Functions 的 `BRIDGE_URL` 指向 dev 桥接 `http://127.0.0.1:8797`。
+- 远端 KV 的读回验证用 `CF_KV_API_TOKEN` 直接 curl Cloudflare REST API，不依赖 `wrangler login`。
 
 ## 5. 前端
 
@@ -242,7 +296,7 @@ V1-10 要求 Mac Mini 重启后不登录也能自动恢复。`~/Library/LaunchAg
 - **路由**：不引入路由库。`web/src/lib/route.ts` 用正则匹配 `/`、`/tour/:owner/:repo` 和 v3 的 `/duel/...`，导航用 `history.pushState`。
 - **状态**：React state 加 `useSyncExternalStore`。语言和主题各一个小 store。
 - **事件轮询**：`web/src/lib/useRunEvents.ts` 每 500 毫秒请求 `after=<最后的 seq>`，按 `seq` 排序去重，`done` 为 `true` 时停止。
-- **i18n**：自写 typed dictionary，零依赖。`type Dict = typeof en`，其余三种语言写成 `const zh = {...} satisfies Dict`。少键编译报错，多键被多余属性检查拦下，对应 PRD 7.3 的键集合一致。`web/scripts/check-i18n.ts` 用 Node 24 直接运行，检查空值。插值用 `{n}`，英文复数用 `Intl.PluralRules`，数字和日期用 `Intl`。
+- **i18n**：自写 typed dictionary，零依赖。`type Dict = typeof en`，其余三种语言写成 `const zh = {...} satisfies Dict`。少键编译报错，多键被多余属性检查拦下，对应 PRD 7.3 的键集合一致。`web/scripts/check-i18n.ts`（Main 维护）用 Node 24 直接运行，检查空值，并检查 `web/src/components/` 下没有中日韩字符（组件里不写死界面文案，PRD 7.3）。英文硬编码 v1 靠 Reviewer 看。字典分工：Main 只种逻辑层自己用的键（错误码、语言名）；UI 任务可以在四个字典里加键。插值用 `{n}`，英文复数用 `Intl.PluralRules`，数字和日期用 `Intl`。
 - **代码高亮**：`codeToHast` 转成 React 元素渲染，不走 `dangerouslySetInnerHTML`（PRD 8.5）。不能整包引入 `shiki/bundle/web`（gzip 后 695 KB）。
 - **LLM 文本渲染**：专家发言和 v2 回答只用自写的 `<AgentText>`：按反引号切出 `<code>`，其余按纯文本输出，任何 URL 都不变成链接（PRD 8.4）。不用 shadcn AI Elements 的 `MessageResponse` 或 Streamdown。
 - **开发日志**：`web/src/lib/api.ts` 在开发环境打印每次接口调用的状态码、方法、URL、参数、请求头和响应体，生产构建不打印（PRD 8.8）。
@@ -307,7 +361,7 @@ v1 同时上线两套主题：暖白图纸（`light`）和蓝晒夜图（`dark`�
 - 暗色主题的节点默认边框用 `node-border`（即 `ink-2` 的值），焦点节点提到 `ink-1`。10 张卡都用纯白边框太刺眼。
 - 暗色主题给正文加 `-webkit-font-smoothing: antialiased`。
 - 两套主题都不用阴影。抽屉和标题栏只靠 1px 的 `node-border` 竖线和底色差与画布分开。
-- 组件里只写 `var(--token)` 或 Tailwind 映射出来的类名，不写任何 Hex。`web/scripts/check-hex.sh` 在 `web/src/components/` 里搜 Hex，命中即失败。
+- 组件里只写 `var(--token)` 或 Tailwind 映射出来的类名，不写任何 Hex。`web/scripts/check-hex.sh`（Main 在 M1 创建，被检查方不写自己的检查）在 `web/src/components/` 里搜 Hex，命中即失败，并挂进 `ops/check.sh`。
 
 ```css
 :root, [data-theme="light"] {
@@ -450,7 +504,7 @@ codeToHast(code, { lang, themes: { light: paperTheme, dark: blueprintTheme }, de
 
 - 节点卡固定 240×88，`sheet` 底，1.25px `node-border` 边框，圆角 2px。左上角是等宽的类型标签框（`API`、`DATA`、`WORKER`）。标签区固定两行高，中日韩约 16 字换行。底部用等宽字写文件数。右上角挂 `Auditor` 角标：红圈数字是槽点数，绿色 ✓ 数字是亮点数。角标等 `Architect` 和 `Auditor` 都完成后才挂。
 - 连线：1.25px `edge`，窄角实心箭头。连线标签用 11px 等宽字放在纸底色上，不加边框，把线打断。
-- 流动墨点（v1 可滑）：3px，平时每条边 1 颗，焦点边 3 颗。用 SVG `<animateMotion>` 或 CSS `offset-path`，不用 `stroke-dasharray` 动画，不加 `filter`。`prefers-reduced-motion: reduce` 时只去掉墨点，箭头保留。
+- 流动墨点（v2）：3px，平时每条边 1 颗，焦点边 3 颗。用 SVG `<animateMotion>` 或 CSS `offset-path`，不用 `stroke-dasharray` 动画，不加 `filter`。`prefers-reduced-motion: reduce` 时只去掉墨点，箭头保留。
 - 非焦点状态：节点变成 `construction` 色的虚线框，文字用 `ink-3`，不是简单降透明度。
 
 **指挥条：标题栏 Title Block**（固定在画布右下角，宽 380px）
@@ -493,7 +547,7 @@ codeToHast(code, { lang, themes: { light: paperTheme, dark: blueprintTheme }, de
 
 **签名时刻（只在实时运行时触发）**：`Architect` 完成时连线用 `pathLength` 逐笔画出，总时长 ≤ 600ms；`Auditor` 完成时修订表逐行写入；两者都完成后，红色修订云逐个圈住有槽点的节点，旁边挂与修订表编号对应的 `△1`。回放模式直接显示结果。
 
-v1 必做：纸面 token、固定尺寸节点卡、标题栏、说明栏、修订表、非焦点蓝色虚线、详图索引圈加 smooth 镜头、图纸式抽屉加 Shiki、静态修订云。v1 可滑到 v2：流动墨点、连线逐笔画出、修订云绘制动画、首屏缩略图。
+v1 必做：纸面 token、固定尺寸节点卡、标题栏、说明栏、修订表、非焦点蓝色虚线、详图索引圈加 smooth 镜头、图纸式抽屉加 Shiki、静态修订云。移到 v2（见 `TASKS.md` 的 v2 区块）：流动墨点、连线逐笔画出、修订云绘制动画、50 fps 验收、首屏缩略图。
 
 ### 6.7 动效参数
 
@@ -554,6 +608,7 @@ v1 必做：纸面 token、固定尺寸节点卡、标题栏、说明栏、修�
 
 ## 8. 验证纪律
 
+- 出网：生产出网和 `cloudflared` 的长连接都经过 Sin 的 Clash Verge（系统代理 `127.0.0.1:7897`，TUN 模式）。任何脚本都不修改或关闭代理设置。`ops/probe-egress.sh` 的报告见 `.workflow/gates/g0-egress.md`。
 - 浏览器验证用 `ego-browser` 独立临时空间（`Sin (Chrome)` / `Profile 6`），验完 `await task.finish({ keep: [] })`。验色前先对 localhost 和生产域名关闭暗色扩展。
 - UI 自查矩阵：1440px 和 375px，乘以 `light` 和 `dark`，乘以 zh、en、ja、ko。
 - 包管理只用 `pnpm`，严禁 `npm` 和 `npx`。Python 只用 `agents/.venv`。
@@ -564,7 +619,7 @@ v1 必做：纸面 token、固定尺寸节点卡、标题栏、说明栏、修�
 | 闸门 | 测什么 | 怎么测 | 通过标准 | 不通过时 |
 | --- | --- | --- | --- | --- |
 | G1 ASI:One | structured output 能否与 `stream=True` 同时用；`asi1-mini`（关 thinking）和 `asi1`（推理深度最低）在 4 个预设仓库上各跑 2 次的严格 JSON 合格率；约 3 万 token 输入下的首 token 时延和输出速率 | `agents/scripts/gate_asi_one.py`，报告写进 `.workflow/gates/g1-asi-one.md` | 选出合格率最高、并行后整轮 p50 ≤ 15 秒的模型 | 按 3.8 的对应条目处理；并行后 p50 仍超过 15 秒，按 PRD 5.5 把网页 SLA 改为「首图 ≤ 15 秒」。结果回写 PRD 5.5 和本文件 3.6 |
-| G2 美区冷启动 | 从美国出口经生产域名跑 20 次冷启动，覆盖 GitHub、ASI:One、Tunnel 三段 | `.github/workflows/gate-us-egress.yml`，`workflow_dispatch` 触发，20 个 matrix 作业、`max-parallel: 4`，每个作业在不同的 runner 上跑 1 次 `force: true` 并轮询到结束，避开单 IP 限额。报告写进 `.workflow/gates/g2-us-egress.md` | p50 ≤ 15 秒且失败率 ≤ 5% | 用同一套启动脚本迁到美区云主机，其余契约不变 |
+| G2 美区冷启动 | 单用户冷启动经生产域名的端到端耗时，覆盖 GitHub、ASI:One、Tunnel 三段。对象一律是非预设仓库 `expressjs/express`，不污染预设缓存 | 测量脚本 `ops/gate-cold-start.sh`：先在本机对生产域名跑 3 次作基线；再由 `.github/workflows/gate-us-egress.yml`（只能 `workflow_dispatch` 手动触发）开 7 个 matrix 作业、`max-parallel: 1`，每个作业串行跑 3 次 `force: true`，共 21 个样本，约 12 分钟。3 次正好等于单 IP 每 10 分钟的重跑限额。返回 `client_rate_limited` 的样本无效，按 `retryAfterSec` 等待后重测，不计入失败率。报告写进 `.workflow/gates/g2-us-egress.md` | p50 ≤ 15 秒且失败率 ≤ 5% | 用 `ops/run-agent.sh` 这套启动方式迁到美区云主机，其余契约不变 |
 | G3 聊天入口与消息上限 | Agentverse Mailbox 往返时延（10 次）；ASI:One 是否渲染第二张卡片；专家之间 256 KB 消息能否送达 | ASI:One 实发消息计时；本机构造 256 KB 的 `AuditRequest` 送一次。报告写进 `.workflow/gates/g3-chat-entry.md` | Mailbox 往返 ≤ 3 秒；256 KB 消息送达 | 往返超过 3 秒：改为经 Tunnel 直连 `/submit`，并按 PRD 5.1 限制请求体 ≤ 512 KB。Cloudflare 免费档若无法按请求体大小拦截，改由桥接服务反代 `/submit` 并限 512 KB，同时在 PRD 修订记录登记。第二张卡片不渲染：只发一张 |
 
 聊天软线 = 15 秒 − G3 实测的投递往返 − 1 秒，结果回写 PRD 5.5。

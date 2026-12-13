@@ -2,16 +2,22 @@
 
 > 串行执行：从上到下逐条推进，同一时刻只有一个写手（`[Main]` 或 `[UI]`）修改工作区。
 > 状态标记：`[ ]` 待办；`[x]` Reviewer 通过并已提交；`[!]` Reviewer 5 轮未过，附未解问题记录。
-> 依据：`PRD.md` 已冻结 v1.0；`TechStack.md` 已锁定。第一行代码要等 Advisor 硬节点 (a) 审过本文件。
+> 依据：`PRD.md` 已冻结 v1.0；`TechStack.md` 已锁定。本文件已按 Advisor 硬节点 (a) 的 MF1 到 MF10 修订。
 
 ## 执行规则
 
-- 每条任务完成后，执行方把三样东西交给 Reviewer：本条任务原文、精确的 `git diff` 范围、实测证据（命令输出、测试结果或截图路径）。Reviewer 单条上限 5 轮，第 2 次打回触发 Advisor 硬节点 (b)。
+- 队列：M1、S1、M2 到 M9、U1 到 U4。G-A 和 G-B 是触发式闸门，资源到位后在当前任务收尾时插到队首。G-C 收尾。S1 是 Sin 的 5 分钟人工节点，不占队列。
+- 每条写码任务的验收分两栏：
+	- **离线验收**：Reviewer 放行的唯一依据。只用本机、假 LLM、夹具和公开匿名接口，不需要 Sin 提供任何资源。
+	- **延后实测**：依赖 Sin 的密钥、账号或放行的检查，登记到 G-A、G-B 或 G-C，在那里收口。延后实测不阻塞队列。
+- 每条任务离线验收的第一行都是 `bash ops/check.sh` 退出码为 0。
+- 每条任务完成后，执行方把三样东西交给 Reviewer：本条任务原文、精确的 `git diff` 范围、实测证据（命令输出、测试结果或截图路径）。Reviewer 单条上限 5 轮，第 2 次打回触发 Advisor 硬节点 (b)。Reviewer 给出 `VERDICT: PASS` 后才勾选 `[x]`。
 - 每条任务通过后单独提交，中文 Conventional Commits，不加 `Co-Authored-By`。
 - `[Main]` 任务：改接口、改 schema、改路由前先跑 `pstack:architect`；改共享逻辑前先跑 `pstack:blast-radius`；单文件 ≤ 1000 行；不吞错；提交前跑 `pstack:deslop` 和 `pstack:no-comments`。
-- `[UI]` 任务：高速迭代免 Ryugi 画板，按 `TechStack.md` 方向 A 制图台双主题规范直接实现，并在真实浏览器里自查。严格执行 `sin-workflow` 的 `ui-rules.md`。只能改本条「范围」里列出的文件；需要改逻辑层时，停下来交回 `[Main]`。
-- 上线红线：凡是部署到生产域名、改 DNS 或对外发布的步骤，先等 Sin 明确放行。
-- 本文件中的「可滑」指 PRD 6.1 允许到点滑到 v2 的项。
+- `[UI]` 任务：高速迭代免 Ryugi 画板，按 `TechStack.md` 方向 A 制图台双主题规范直接实现，并在真实浏览器里自查。严格执行 `sin-workflow` 的 `ui-rules.md`。只能改本条「范围」里列出的文件；需要改逻辑层或脚本时，停下来交回 `[Main]`。
+- 开发联调一律用 dev profile（`REPOCREW_PROFILE=dev`，端口 8100 到 8103 和 8797，不开 Mailbox，读 `agents/.env.dev`，缓存在 `agents/.cache/`）。dev 结果永远不进生产缓存。
+- 本机 `gh auth token` 带写权限。需要临时提高 GitHub 匿名额度时，只能作单条命令的环境变量 `GITHUB_TOKEN="$(gh auth token)" ...`，不得写进任何 `.env`，不得进日志。生产只用 Sin 给的只读 fine-grained token。
+- 上线红线：部署到生产域名、改 DNS、对外发布的步骤，先等 Sin 明确放行。
 
 ## UI 通用禁碰清单
 
@@ -20,295 +26,250 @@
 | ID | 禁碰内容 | 对应文件或行为 |
 | --- | --- | --- |
 | P1 | Fetch.ai uAgents 多 Agent 编排与 ASI:One 推理管线契约 | `agents/**` 全部文件 |
-| P2 | GitHub 只读抓取与真实文件路径锚定 | 前端只渲染服务端给的路径和服务端拼好的 GitHub 链接；不把 LLM 文本里的任何 URL 渲染成链接（PRD 8.4） |
-| P3 | 四语种自动检测与一键切换状态契约 | `web/src/lib/i18n.ts`（检测顺序、`repocrew.lang`、`<html lang>`、URL `lang` 同步）。UI 只改 `web/src/i18n/` 下的字典内容 |
+| P2 | GitHub 只读抓取与真实文件路径锚定 | 文件链接和 Agent 资料页链接只用 `web/src/lib/links.ts` 生成；不把 LLM 文本里的任何 URL 渲染成链接（PRD 8.4） |
+| P3 | 四语种自动检测与一键切换状态契约 | `web/src/lib/i18n.ts`（检测顺序、`repocrew.lang`、`<html lang>`、URL `lang` 同步）。UI 可以在 `web/src/i18n/*.ts` 里加键和改文案 |
 | P4 | 漫游图节点与连线数据模型、5 步导览状态机 | `web/src/lib/graph.ts`、`web/src/lib/tour.ts`、`web/src/lib/contract.gen.ts` |
-| P5 | Merry Shipmas 官方遥测 | `agents/repocrew/fetch_users_ping.py`；`web/index.html` 里的 `/u.js` 片段 |
-| P6 | 接口、事件轮询与深链路由契约 | `web/functions/**`、`shared/**`、`web/src/lib/` 下的 `api.ts`、`useRunEvents.ts`、`route.ts`、`repoInput.ts`、`errors.ts`；`/tour/<owner>/<repo>?lang=&sha=` 的行为 |
-| P7 | 回放不伪造进度（PRD 5.8） | 缓存结果只做 ≤ 200ms 淡入；逐笔绘制、计时增长、修订云绘制只在实时运行时随 `StageEvent` 触发 |
+| P5 | Merry Shipmas 官方遥测 | `agents/repocrew/fetch_users_ping.py`；`/u.js` 只由 `web/vite.config.ts` 在生产构建时注入 |
+| P6 | 接口、运行编排与深链路由契约 | `web/functions/**`、`shared/**`、`web/src/lib/` 下的 `api.ts`、`useRunEvents.ts`、`run.ts`、`route.ts`、`repoInput.ts`、`errors.ts`、`links.ts`、`agents.ts`；`/tour/<owner>/<repo>?lang=&sha=` 的行为 |
+| P7 | 回放不伪造进度（PRD 5.8） | 动效只在 `useRepoRun().isLive` 为真时触发；缓存结果只做 ≤ 200ms 淡入 |
+| P8 | 工程与检查脚本 | `web/scripts/**`、`ops/**`、`web/vite.config.ts`、`web/wrangler.toml`。`web/package.json` 只能加 `TechStack.md` 5.1 列出的包 |
+
+`web/index.html` 除了 `/u.js` 注入点，归 UI。M9 通过后，`web/src/App.tsx` 和 `web/src/main.tsx` 归 UI。
 
 ## Sin 需要准备的外部资源
 
 | 资源 | 用于 | 最晚 |
 | --- | --- | --- |
-| Agentverse 账号登录、Coordinator 的 Mailbox 连接、handle `repocrew` 注册（备选 `repo-crew`、`repocrew-ai`） | T02 | 12/14 上午 |
-| `GITHUB_TOKEN`：fine-grained，只读公开仓库，不授予任何权限，过期日 ≥ 2026-12-31 | T05 | 12/14 上午 |
-| `ASI_ONE_API_KEY`；Fallback 账号（Cerebras 或 Groq）与 Key | T06 | 12/14 上午 |
-| Cloudflare：`sin6626.me` 托管、KV 命名空间、`account_id`、`CF_KV_API_TOKEN`（只授予该命名空间写权限） | T10 | 12/14 下午 |
-| Cloudflare：`cloudflared tunnel login` 浏览器授权、Pages 项目与自定义域名、安装 LaunchDaemon 的 `sudo` | T12 | 12/14 晚上 |
-| `/ms/build` 保存 `https://repocrew.sin6626.me` 后点 **Connect your app**，拿到 `MS_PROJECT_ID`、`MS_INGEST_KEY` 和项目 slug | T24 | 12/15 下午 |
-| Builder MCP 登记、对外发帖、去给 2 条 notes（PRD 第 9 节 M1、U1、M2） | T25 | 12/15 晚上 |
+| Agentverse 登录、Inspector 里点 **Connect**、注册 handle `repocrew`（备选 `repo-crew`、`repocrew-ai`）、把 `agents/.env` 里的 4 个 seed 存进密码管理器 | S1 | 12/14 上午 |
+| `GITHUB_TOKEN`：fine-grained，只读公开仓库，不授予任何权限，过期日 ≥ 2026-12-31 | G-A | 12/14 上午 |
+| `ASI_ONE_API_KEY`；Fallback 账号（Cerebras 或 Groq）与 `FALLBACK_API_KEY` | G-A | 12/14 上午 |
+| 看 `.workflow/gates/g0-egress.md`，决定要不要预开美区云主机 | G-B 的后备 | 12/14 上午 |
+| Cloudflare：`sin6626.me` 托管、KV 命名空间、`CF_ACCOUNT_ID`、`CF_KV_NAMESPACE_ID`、`CF_KV_API_TOKEN`（只授予该命名空间写权限） | G-B | 12/14 下午 |
+| Cloudflare：`CLOUDFLARE_API_TOKEN`（Pages 编辑权限）或在本机 `wrangler login` 一次；`cloudflared tunnel login` 浏览器授权；安装 LaunchDaemon 的 `sudo` | G-B | 12/14 晚上 |
+| 生产部署放行 | G-B、G-C | 12/14 晚上 |
+| `/ms/build` 保存 `https://repocrew.sin6626.me` 后点 **Connect your app**，拿到 `MS_PROJECT_ID`、`MS_INGEST_KEY` 和项目 slug | G-C | 12/15 下午 |
+| Builder MCP 登记、对外发帖、去给 2 条 notes（PRD 第 9 节 M1、U1、M2）；最后手动重启 Mac Mini 做恢复测试 | G-C | 12/15 晚上 |
 
-## 阶段 A：骨架（截止 12/14 23:59）
+## 写码队列
 
-- [ ] **T01** `[Main]` 仓库脚手架与依赖锁定
-	- 范围：`agents/requirements.txt`、`agents/.env.example`、`agents/repocrew/__init__.py`、`agents/repocrew/config.py`、`agents/tests/test_smoke.py`；`web/package.json`、`web/pnpm-lock.yaml`、`web/vite.config.ts`、`web/tsconfig.json`、`web/wrangler.toml`、`web/index.html`、`web/src/main.tsx`、`web/src/App.tsx`（占位）；`shared/`、`ops/` 空目录占位；`.gitignore`；`AGENTS.md`（补常用命令）。
-	- 内容：按 `TechStack.md` 第 2 节建目录。`agents/.venv` 用本机 Python 3.14.8 创建，按 3.1 节锁定版本安装，加 `--no-cache-dir`。`web/` 用 `pnpm` 按 5.1 节锁定版本安装 v1 需要的包。`.gitignore` 追加 `agents/.venv/`、`agents/.cache/`、`web/node_modules/`、`web/dist/`、`web/.wrangler/`。shadcn 初始化留给 T16。
-	- 验收：
-		- `agents/.venv/bin/python -c "import uagents, httpx, aiohttp, openai, pydantic; print(httpx.__version__, openai.__version__)"` 输出 `0.28.1 2.54.0`。
-		- `agents/.venv/bin/pytest -q agents/tests` 全绿。
-		- `pnpm -C web install --frozen-lockfile`、`pnpm -C web build`、`pnpm -C web exec tsc --noEmit` 全部成功。
-		- `git status --porcelain` 里没有 `.env`、`.venv`、`node_modules`、`.cache`、`dist`。
-		- 提交说明里写明 `du -sh agents/.venv web/node_modules` 的结果。
+- [ ] **M1** `[Main]` 脚手架、依赖锁定、桩 Coordinator、地址脚本与出网探针（原 T01 和 T02 的代码部分）
+	- 范围：`agents/requirements.txt`、`agents/.env.example`、`agents/repocrew/__init__.py`、`config.py`、`lang.py`、`coordinator.py`（桩）、`agents/scripts/print_addresses.py`、`agents/tests/`、`agents/AGENTVERSE_README.md`；`web/package.json`、`web/pnpm-lock.yaml`、`web/tsconfig.json`、`web/vite.config.ts`、`web/wrangler.toml`、`web/index.html`、`web/src/main.tsx`、`web/src/App.tsx`（占位）、`web/src/lib/agents.ts`（生成）、`web/scripts/check-hex.sh`；`ops/check.sh`、`ops/run-agent.sh`、`ops/probe-egress.sh`；`.gitignore`、`AGENTS.md`；`.workflow/gates/g0-egress.md`。
+	- 内容：
+		- `agents/.venv` 用本机 Python 3.14.8 创建，按 `TechStack.md` 3.1 精确锁版本，`pip install --no-cache-dir`。`web/` 用 `pnpm` 装基础运行与检查栈（React、Vite、TypeScript、Tailwind、Vitest、Wrangler），视觉组件留给 U1。
+		- 生成不入库的 `agents/.env`（4 个高熵随机永久 seed）和 `agents/.env.dev`（4 个固定测试 seed）。任何日志、报告和终端输出都不出现 seed 明文。
+		- `config.py`：`REPOCREW_PROFILE`、`REPOCREW_ENV_FILE`、`REPOCREW_CACHE_DIR`，按 `TechStack.md` 3.2.1 区分端口、Mailbox、环境文件和缓存目录；`SSL_CERT_FILE` 未设置时指向 `certifi.where()`。
+		- `lang.py`：PRD 7.7 聊天语言检测，以及 4 语用法说明。
+		- `coordinator.py` 桩：收到 `ChatMessage` 立即回 `ChatAcknowledgement`，文本非空时回对应语言的用法说明；回复内容由一个函数产出，M8 在这里接真实管线。
+		- `print_addresses.py`：打印 4 个 `agent1q...` 地址和 Agentverse 资料页 URL；`--ts` 用 prod 地址生成 `web/src/lib/agents.ts`。
+		- `ops/run-agent.sh <name>`：与主机无关的启动脚本，支持 `REPOCREW_PYTHON` 和 `REPOCREW_ENV_FILE`。
+		- `ops/check.sh`：聚合 pytest、`tsc --noEmit`、vitest、`web/scripts/check-hex.sh`；`ops/check-contract.sh` 和 `web/scripts/check-i18n.ts` 存在时一并执行。
+		- `ops/probe-egress.sh`：在交互 shell 里测 `api.github.com`、`raw.githubusercontent.com`、`api.asi1.ai` 的新建连接和复用连接时延，写 `.workflow/gates/g0-egress.md`。不修改、不关闭 Sin 的代理设置。
+	- 离线验收：
+		- `bash ops/check.sh` 退出码为 0。
+		- pytest 直接调用 handler：回 `ChatAcknowledgement`，4 种语言的消息各收到对应语言的用法说明，空文本不回复。
+		- 连续运行两次 `print_addresses.py`，4 个地址完全相同，输出里没有 seed。
+		- `bash ops/probe-egress.sh` 生成 `.workflow/gates/g0-egress.md`。
+		- `git status --porcelain` 和 `git ls-files` 里没有 `.env`、`.env.dev`、`.venv`、`node_modules`。
+	- 延后实测：S1 里在 ASI:One 发消息收到 ack 和用法说明。
 
-- [ ] **T02** `[Main]` Coordinator 桩 Agent 上线 Agentverse，启动 ASI:One 索引
-	- 范围：`agents/repocrew/coordinator.py`（桩模式）、`agents/repocrew/chat.py`、`agents/repocrew/lang.py`（只含 PRD 7.7 聊天语言检测）、`agents/scripts/print_addresses.py`、`agents/AGENTVERSE_README.md`、`agents/tests/test_lang.py`。
-	- 内容：生成 4 个 seed 写进 `agents/.env`（不入库）。`Coordinator` 用 Mailbox 注册并开启 Chat Protocol。收到 `ChatMessage` 先回 `ChatAcknowledgement`，再按 7.7 检测语言，回 4 语用法说明。资料页写清楚用途、示例提示词和输入输出。注册 handle `repocrew`，被占用时依次试 `repo-crew`、`repocrew-ai`。
-	- 依赖 Sin：Agentverse 登录、Agent Inspector 里点 **Connect**、handle 注册。
-	- 验收：
-		- `agents/.venv/bin/python agents/scripts/print_addresses.py` 打印 4 个 `agent1q...` 地址和 `Coordinator` 的 Agentverse 资料页 URL。
-		- 在 ASI:One 用 `agent1q...` 地址发中文和英文各一条：1 秒内收到 ack，3 秒内收到对应语言的用法说明。
-		- 重启进程后，4 个地址不变。
-		- `git grep -nE "SEED=.+"` 只命中 `agents/.env.example` 里的占位行。
-		- `pytest agents/tests/test_lang.py` 覆盖 zh、ja、ko、en 四种判定。
+- [ ] **S1** `[Sin]` Agentverse 注册与桩常驻（5 分钟，不占队列）
+	- Sin：Agentverse 登录；在 Agent Inspector 里点 **Connect**；注册 handle；把 4 个 seed 存进密码管理器。
+	- Main 随后插队完成：建生产 worktree（例如 `~/RepoCrew-prod`，检出 M1 的 commit）；用用户级 `~/Library/LaunchAgents` 让 prod profile 的 `Coordinator` 桩常驻，plist 只封装 `ops/run-agent.sh coordinator`。
+	- 验收：在 ASI:One 用 `agent1q...` 地址发中文和英文各一条，1 秒内收到 ack，3 秒内收到对应语言的用法说明；`launchctl kickstart -k` 之后地址不变。
 
-- [ ] **T03** `[Main]` 领域模型与跨语言契约
-	- 范围：`agents/repocrew/models.py`、`agents/scripts/export_schema.py`、`shared/contract.schema.json`、`web/src/lib/contract.gen.ts`、`ops/check-contract.sh`、`agents/tests/test_models.py`。
-	- 内容：PRD 5.3 的全部类型、5.4 的全部 Agent 消息（v2 的 `AskRequest`、`AskChunk` 和 v3 的 `DuelRequest`、`DuelResponse` 一并定义）、`StageEvent`、网页接口的入参与响应、`ErrorCode`。导出 JSON Schema，再用 `pnpm dlx json-schema-to-typescript@16.0.0` 生成 TS 类型。
-	- 验收：
-		- pytest：每个模型 JSON 往返一致。
-		- pytest：按 PRD 8.2 的全部上限构造最大的 `RepoSnapshot`，`AuditRequest` 序列化后 ≤ 256 KB。
-		- `bash ops/check-contract.sh` 退出码为 0。
-		- `pnpm -C web exec tsc --noEmit` 通过。
+- [ ] **M2** `[Main]` 契约、零幻觉校验、语言比例与共享夹具（原 T03 和 T04）
+	- 范围：`agents/repocrew/models.py`、`validate.py`、`lang.py`、`agents/scripts/export_schema.py`、`shared/contract.schema.json`、`shared/fixtures/`、`web/src/lib/contract.gen.ts`、`ops/check-contract.sh`、`agents/tests/`。
+	- 内容：
+		- PRD 5.3 全部类型、5.4 全部 Agent 消息（含 v2 的 `AskRequest`、`AskChunk` 和 v3 的 `DuelRequest`、`DuelResponse`）、`StageEvent`、网页接口入参与响应、`ErrorCode`。GitHub 限流的恢复时间用 `retryAfterSec` 承载。
+		- PRD 5.6 的 V1 到 V8、V6 四步级联修复、`keptFiles` 少于 15 时放宽下限、`nodeIds` 三步回填、剔除 LLM 文本里的 URL；7.4 的四语比例阈值；`localize` 的键集合比较。
+		- `shared/fixtures/`：4 语同结构的 10 节点 24 连线 `Analysis`；一份 `partial`；一份 3 节点小仓库；`StageEvent[]` 序列，覆盖冷启动、`partial`、每个错误码和 `localize`。
+	- 离线验收：
+		- `bash ops/check.sh` 退出码为 0，其中包含 `ops/check-contract.sh`。
+		- 每个模型 JSON 往返一致。
+		- 每条校验规则至少一个通过用例和一个失败用例；V6 用「删一个节点牵连连线、导览焦点和发现」的夹具验证修复顺序；四语比例各有一个混入外文产品名的边界用例。
+		- `shared/fixtures/` 全部通过 `models.py` 和 `validate.py`。
+		- 信封体积：对照本机 `uagents_core` 源码确认 payload 的编码方式（预期 base64，体积约 ×1.33），用制表符和引号密集的最坏内容按 PRD 8.2 上限构造 `AuditRequest`，量完整信封体积 ≤ 256 KB。
+	- 延后实测：无。
 
-- [ ] **T04** `[Main]` 零幻觉校验与语言比例检查
-	- 范围：`agents/repocrew/validate.py`、`agents/repocrew/lang.py`、`agents/tests/test_validate.py`、`agents/tests/test_lang.py`、`agents/tests/fixtures/`。
-	- 内容：PRD 5.6 的 V1 到 V8；V6 的四步级联修复；`keptFiles` 少于 15 时放宽下限；`nodeIds` 三步回填；剔除 LLM 文本里的 URL（PRD 8.4）；7.4 的四语比例阈值；`localize` 的键集合比较。
-	- 验收：
-		- 每条规则至少一个通过用例和一个失败用例。
-		- 用一个「删掉一个节点会牵连连线、导览焦点和发现」的夹具，验证 V6 的修复顺序与最终结果。
-		- 四语比例各有一个边界用例：日文仓库的产品名混进英文输出，不误杀。
-		- `agents/.venv/bin/pytest -q agents/tests/test_validate.py agents/tests/test_lang.py` 全绿。
+- [ ] **M3** `[Main]` Scout：GitHub 抓取与裁剪（原 T05）
+	- 范围：`agents/repocrew/github.py`、`agents/repocrew/scout.py`（处理逻辑和命令行入口）、`agents/tests/`。
+	- 内容：PRD 8.1 调用预算，`Coordinator` 用的 `commits/HEAD` 函数也放这里；进程级长连接 `httpx` 客户端；`raw` 请求带 Token；剩余额度低于 50 停止冷启动；404、409、403、429、5xx 映射；8.2 忽略规则、`repo_no_code`、片段优先级与全部上限；`treeSummary` ≤ 16 KB；`citablePaths` ≤ 600 条且 ≤ 32 KB；`truncated`；同主机重定向最多 2 跳；单文件超过 512 KB 停止读取；prod profile 没有 Token 时拒绝启动；只访问两个 GitHub 主机，路径段全部 URL 编码。
+	- 离线验收：
+		- `bash ops/check.sh` 退出码为 0。
+		- respx 用例覆盖每个错误码和每条上限。
+		- 用匿名额度真跑 4 个预设仓库和 `sindresorhus/awesome`：前 4 个输出覆盖率，全部上限满足；`sindresorhus/awesome` 返回 `repo_no_code`；每个预设随机抽 10 条 `citablePaths` 请求 GitHub 全部返回 200；`Scout` 每次分析的 REST 调用 ≤ 3 次。匿名额度不够时按执行规则临时用 `gh auth token`。
+	- 延后实测（G-A）：用 Sin 的只读 Token 重跑同一组仓库。
 
-- [ ] **T05** `[Main]` Scout：GitHub 抓取与裁剪
-	- 范围：`agents/repocrew/github.py`、`agents/repocrew/scout.py`（处理逻辑和命令行入口）、`agents/tests/test_github.py`。
-	- 内容：PRD 8.1 的调用预算，`Coordinator` 用的 `commits/HEAD` 函数也放这里；`raw` 请求带 Token；剩余额度低于 50 停止冷启动；404、409、403、429、5xx 的错误码映射；8.2 的忽略规则、`repo_no_code`、片段优先级与全部上限；`treeSummary` ≤ 16 KB；`citablePaths` ≤ 600 条且 ≤ 32 KB；`truncated` 处理；同主机重定向最多 2 跳；单文件超过 512 KB 停止读取；生产环境没有 Token 时拒绝启动；只访问两个 GitHub 主机，路径段全部 URL 编码。
-	- 依赖 Sin：`GITHUB_TOKEN`。
-	- 验收：
-		- respx 离线用例覆盖每个错误码和每条上限。
-		- `agents/.venv/bin/python -m repocrew.scout --repo <r>` 真实跑 4 个预设仓库和 `sindresorhus/awesome`：前 4 个输出覆盖率，全部上限满足；`sindresorhus/awesome` 返回 `repo_no_code`。
-		- 每个预设随机抽 10 条 `citablePaths` 请求 GitHub，全部返回 200。
-		- `Scout` 每次分析的 REST 调用 ≤ 3 次。
+- [ ] **M4** `[Main]` LLM 客户端、Architect 与 Auditor 处理逻辑、假 LLM（原 T06）
+	- 范围：`agents/repocrew/llm.py`、`agents/repocrew/prompts/`、`agents/repocrew/architect.py`、`agents/repocrew/auditor.py`（处理逻辑，进程接线在 M5）、`agents/tests/fake_llm.py`、`agents/tests/`。
+	- 内容：
+		- `AsyncOpenAI` 进程级长连接，`max_retries=0`，流式；首 token 3 秒没到切 Fallback；JSON 解析失败切 Fallback 重试 1 次；pydantic schema 转 `json_schema` strict 的函数；`extra_body={"enable_thinking": False}`；端点、模型和 Key 全部读 `ASI_ONE_*` 与 `FALLBACK_*`。
+		- prompt：定界块包裹仓库内容；`Excerpt` 每行带行号前缀；每个节点至少引用 1 个有片段的文件；`Auditor` 语气规则；禁止输出 URL 和代码。`generate` 与 `localize`（扁平字典）两种模式，输出全部过 M2 的校验。
+		- `agents/tests/fake_llm.py`：约 50 行的 `aiohttp` 服务，OpenAI 兼容，流式回放夹具；有延迟、坏 JSON、首 token 超时三个开关。本地把 `ASI_ONE_BASE_URL` 指向它，生产代码不加任何分支。
+	- 离线验收：
+		- `bash ops/check.sh` 退出码为 0。
+		- respx 流式夹具：首 token 超时切 Fallback；坏 JSON 切 Fallback；Fallback 也失败返回 `llm_unavailable`；`StageRecord.provider` 正确。
+		- PRD 8.4 注入夹具：README 要求模型输出外部 URL 并忽略 Schema，结果不含该 URL 且通过校验。
+		- 经 `fake_llm.py` 端到端产出一份通过校验的 `map` 和 `audit`，以及一次 `localize`。
+	- 延后实测（G-A）：用 `pallets/flask` 的真实快照各跑一次真实 `Architect` 和 `Auditor`。
 
-- [ ] **T06** `[Main]` LLM 客户端与 Architect、Auditor 处理逻辑
-	- 范围：`agents/repocrew/llm.py`、`agents/repocrew/prompts/`、`agents/repocrew/architect.py`、`agents/repocrew/auditor.py`（处理逻辑，进程接线在 T08）、`agents/tests/test_llm.py`。
-	- 内容：`AsyncOpenAI` 设 `max_retries=0`、流式；首 token 3 秒没到切 Fallback；JSON 解析失败切 Fallback 重试 1 次；pydantic schema 转 `json_schema` strict 的函数；`extra_body={"enable_thinking": False}`。prompt 用定界块包裹仓库内容，`Excerpt` 每行带行号前缀，要求每个节点至少引用 1 个有片段的文件，写入 `Auditor` 语气规则，禁止输出 URL 和代码。实现 `generate` 和 `localize`（扁平字典）两种模式。输出全部过 T04 的校验。
-	- 依赖 Sin：`ASI_ONE_API_KEY`；Fallback 的 Key。
-	- 验收：
-		- respx 流式夹具：首 token 超时切 Fallback；坏 JSON 切 Fallback；Fallback 也失败时返回 `llm_unavailable`；`StageRecord.provider` 记录正确。
-		- PRD 8.4 注入夹具：README 要求模型输出外部 URL 并忽略 Schema，结果不含该 URL，且通过校验。
-		- 真实调用：用 `pallets/flask` 的快照各跑一次 `Architect` 和 `Auditor`，输出通过校验，并打印耗时和模型名。
-
-- [ ] **T07** `[Main]` 闸门 G1：ASI:One 实测并回写
-	- 范围：`agents/scripts/gate_asi_one.py`、`.workflow/gates/g1-asi-one.md`、`PRD.md` 5.5（只做数值校准）、`TechStack.md` 3.6 和 3.8。
-	- 内容：按 `TechStack.md` 第 9 节 G1 执行。
-	- 验收：
-		- 报告写明：structured output 能否与 `stream=True` 共存；`asi1-mini` 和 `asi1` 各在 4 个预设上跑 2 次的严格 JSON 合格率；首 token 时延和输出速率的 p50 与 p95。
-		- 选定的模型写进 `TechStack.md` 3.6。
-		- `PRD.md` 5.5 的数值已回写，修订记录登记一行。
-
-- [ ] **T08** `[Main]` 四进程编排与事件日志
-	- 范围：`agents/repocrew/coordinator.py`、`scout.py`、`architect.py`、`auditor.py` 的进程入口，`agents/tests/test_orchestration.py`。
-	- 内容：4 个进程监听 8000 到 8003，`RulesBasedResolver` 指向 `127.0.0.1`。`Coordinator` 先调 `Scout`，再并行调 `Architect` 和 `Auditor`，每次调用外包 `asyncio.wait_for`（10、12、10 秒）。事件日志的 `seq` 从 0 开始，run 结束后保留 10 分钟。专家发言模板做 4 语。`stage: "run"` 的终态事件带 `runStatus` 和 `analysis`。实现 `partial` 与 `failed` 的语义。收集 `Analysis.excerpts` 并去重。`localize` 运行的 `Scout` 记为 `skipped`。
-	- 验收：
-		- 本机起 4 个进程，冷启动跑 `pallets/flask`：`Scout` 先 `started` 再 `done`，随后 `Architect` 和 `Auditor` 同时 `started`。
-		- 停掉 `Auditor` 进程再跑：10 秒后 `Auditor` 为 `timeout`，run 以 `partial` 结束。
-		- 停掉 `Scout` 进程再跑：run 为 `failed`，错误码 `agent_timeout`。
+- [ ] **M5** `[Main]` 四进程编排与事件日志（原 T08）
+	- 范围：`agents/repocrew/coordinator.py`、`scout.py`、`architect.py`、`auditor.py` 的进程入口，`agents/tests/`。
+	- 内容：4 个进程按 profile 监听端口，`RulesBasedResolver` 指向 `127.0.0.1`。`Coordinator` 先调 `Scout`，再并行调 `Architect` 和 `Auditor`，每次调用外包 `asyncio.wait_for`（10、12、10 秒）。事件日志 `seq` 从 0 开始，run 结束后保留 10 分钟。专家发言模板做 4 语。`stage: "run"` 的终态事件带 `runStatus` 和 `analysis`。实现 `partial` 与 `failed`。收集 `Analysis.excerpts` 并去重。`localize` 运行的 `Scout` 记为 `skipped`。
+	- 离线验收：
+		- `bash ops/check.sh` 退出码为 0。
+		- dev profile 加 `fake_llm.py` 真起 4 个进程，冷启动跑 `pallets/flask`：`Scout` 先 `started` 再 `done`，随后 `Architect` 和 `Auditor` 同时 `started`。
+		- 停掉 `Auditor` 进程再跑：10 秒后为 `timeout`，run 以 `partial` 结束。停掉 `Scout` 进程再跑：run 为 `failed`，错误码 `agent_timeout`。
 		- pytest 用假专家证明超时由 `asyncio.wait_for` 控制，不依赖 uAgents 的 `timeout` 参数。
+	- 延后实测（G-A）：dev profile 接真实 ASI:One，对非预设仓库 `expressjs/express` 冷启动一次。
 
-- [ ] **T09** `[Main]` 缓存、并发、限额与 localize
-	- 范围：`agents/repocrew/cache.py`、`agents/repocrew/limits.py`、`agents/repocrew/coordinator.py`、`agents/tests/test_cache.py`、`agents/tests/test_limits.py`。
-	- 内容：本机权威缓存的 5 类键（`head`、`snapshot`、`structure`、`analysis`、`latest`）及过期规则。single-flight：同语言请求挂靠在飞的 `runId` 并从 `seq` 0 回放；异语言请求等结构完成后走 `localize`。同一 `sha` 不可覆盖，唯一允许 `audit` 从 `null` 变为有值。`force` 绕过三层缓存，同 `sha` 的结果不写缓存。带 `sha` 的请求不调 GitHub。`retry: "auditor"`。`stale`。PRD 8.7 的全部限额与 `retryAfterSec`。每日 LLM 1500 次触顶后只回缓存。`localize` 运行本身必须实现，因为 T23 预热 4 语要用它保证结构一致；对任意仓库在运行时触发 `localize` 的入口可滑，滑掉时返回原语言内容并带提示标记。
-	- 验收：
-		- 并发 2 个同语言请求，只跑 1 次管线。
-		- 同 `sha` 的 `force` 运行后，缓存文件的修改时间不变。
-		- `partial` 经 `retry: "auditor"` 补成 `done`。
+- [ ] **M6** `[Main]` 缓存、single-flight、限额与 localize 流程（原 T09）
+	- 范围：`agents/repocrew/cache.py`、`agents/repocrew/limits.py`、`agents/repocrew/coordinator.py`、`agents/tests/`。
+	- 内容：`REPOCREW_CACHE_DIR` 下的 5 类键（`head`、`snapshot`、`structure`、`analysis`、`latest`）及过期规则。single-flight：同语言请求挂靠在飞的 `runId` 并从 `seq` 0 回放；异语言请求等结构完成后走 `localize`。同一 `sha` 不可覆盖，唯一允许 `audit` 从 `null` 变为有值。`force` 绕过三层缓存，同 `sha` 结果不写缓存。带 `sha` 的请求不调 GitHub，新语言没有缓存时走 `localize`（预热靠这个入口，不可滑）。`retry: "auditor"`。`stale`。PRD 8.7 全部限额与 `retryAfterSec`。每日 LLM 1500 次触顶后只回缓存。不为「localize 滑掉」加任何字段，前端比较 `analysis.lang` 与请求的 `lang`。
+	- 离线验收：
+		- `bash ops/check.sh` 退出码为 0。
+		- 并发 2 个同语言请求只跑 1 次管线。
+		- 同 `sha` 的 `force` 运行后，缓存文件修改时间不变。
+		- `partial` 经 `retry: "auditor"` 补成 `done`，且 `excerpts` 补进了 `audit` 引用的路径。
 		- 第 6 次冷启动返回 `client_rate_limited` 和正数 `retryAfterSec`；全局第 5 个并发冷启动直接拒绝。
 		- 带 `sha` 的请求，respx 断言 GitHub 调用次数为 0。
+		- respx：403 加限流头且有旧缓存时返回 `analysis` 和 `stale: true`；没有缓存时返回 `github_rate_limited` 和 `retryAfterSec`。
 		- `localize` 结果与原结果的节点 id、连线、文件路径完全相同。
+	- 延后实测：无。
 
-- [ ] **T10** `[Main]` aiohttp 桥接与 KV 写入
-	- 范围：`agents/repocrew/bridge.py`、`agents/repocrew/cache.py`（KV 写入部分）、`agents/repocrew/coordinator.py`（在 startup 里挂载桥接）、`agents/tests/test_bridge.py`。
-	- 内容：`TechStack.md` 3.3 的路由；`X-Bridge-Secret` 不符返回 401；限额键取 `CF-Connecting-IP`；`client_max_size=256 KiB`；`POST /bridge/runs` 按 PRD 5.4 统一响应形状；事件接口返回 `{ events, done }`；KV 每次运行最多写 2 次，只写 `analysis` 和 `latest`。
-	- 依赖 Sin：Cloudflare `account_id`、KV 命名空间 id、`CF_KV_API_TOKEN`。
-	- 验收：
+- [ ] **M7** `[Main]` 桥接、KV 写入、Pages Functions 与本地联调脚本（原 T10 和 T11）
+	- 范围：`agents/repocrew/bridge.py`、`agents/repocrew/cache.py`（KV 写入）、`agents/repocrew/coordinator.py`（startup 挂载桥接）、`web/functions/`、`web/wrangler.toml`、`web/vite.config.ts`（开发代理）、`ops/seed-local-kv.sh`、`ops/dev-up.sh`、`ops/dev-down.sh`、`agents/tests/`。
+	- 内容：`TechStack.md` 3.3 的桥接路由；`X-Bridge-Secret` 不符返回 401；限额键取 `CF-Connecting-IP`；`client_max_size=256 KiB`；`POST /bridge/runs` 按 PRD 5.4 统一响应；事件接口返回 `{ events, done }`。KV 每次运行最多写 2 次；dev 缺 `CF_KV_API_TOKEN` 时跳过并打日志，prod 缺失拒绝启动。Pages Functions 转发到 `BRIDGE_URL`，5 秒连不上返回 `backend_unavailable`，`/api/analysis` 只读 KV。`seed-local-kv.sh` 用 `wrangler kv bulk put --local` 灌 `shared/fixtures/`。`dev-up.sh` 和 `dev-down.sh` 一条命令起停假 LLM、4 个 dev Agent 和 `wrangler pages dev`。
+	- 离线验收：
+		- `bash ops/check.sh` 退出码为 0。
 		- aiohttp 测试客户端：没有密钥返回 401；超大请求体返回 413；`after` 分页正确。
-		- 本机真跑一次冷启动后，`pnpm -C web exec wrangler kv key get` 能读到 `analysis` 和 `latest` 两个键，日志显示这次运行的 KV 写入次数为 2。
-
-- [ ] **T11** `[Main]` Pages Functions 代理
-	- 范围：`web/functions/api/runs.ts`、`web/functions/api/runs/[runId]/events.ts`、`web/functions/api/analysis/[owner]/[repo].ts`、`web/wrangler.toml`、`web/vite.config.ts`（开发代理）。
-	- 内容：转发到 `BRIDGE_URL`，带 `X-Bridge-Secret` 并原样转发 `CF-Connecting-IP`。5 秒连不上或 Tunnel 返回错误时，返回 `backend_unavailable`。`/api/analysis` 只经 KV 的 `latest:` 指针读取。不调用 LLM，不调用 GitHub。
-	- 验收：
-		- 本机 `wrangler pages dev` 加 4 个 Agent：`curl -X POST localhost:8788/api/runs` 拿到 `runId`，轮询事件接口直到 `done` 为 `true`。
-		- 关掉 `Coordinator` 后，同一请求在 5 秒内返回 `backend_unavailable`。
-		- `curl localhost:8788/api/analysis/pallets/flask?lang=en` 从本地 KV 返回结果。
+		- respx 断言每次运行的 KV 写入正好 2 次，只写 `analysis` 和 `latest`。
+		- `bash ops/dev-up.sh` 后：`curl -X POST localhost:8788/api/runs` 拿到 `runId` 并轮询到 `done`；`bash ops/seed-local-kv.sh` 后 `curl localhost:8788/api/analysis/pallets/flask?lang=en` 返回夹具；停掉 dev `Coordinator` 后同一请求 5 秒内返回 `backend_unavailable`；`bash ops/dev-down.sh` 后端口全部释放。
 		- `grep -rEn "asi1|ASI_ONE|api.github.com|OPENAI|FALLBACK" web/functions` 没有命中。
+	- 延后实测（G-B）：用 `CF_KV_API_TOKEN` curl Cloudflare REST API，读回生产 KV 里的两个键。
 
-- [ ] **T12** `[Main]` 生产部署骨架
-	- 范围：`ops/launchd/` 下 5 个 plist、`ops/cloudflared/config.example.yml`、`web/wrangler.toml`，以及 Cloudflare 上的 Pages 项目、KV 绑定和 DNS。
-	- 内容：按 `TechStack.md` 3.4 安装 5 个 LaunchDaemon。具名 Tunnel 的 ingress 只有 `api-repocrew.sin6626.me` 指向 `http://127.0.0.1:8787`，加兜底 404。Pages 项目绑定 `repocrew.sin6626.me`、KV `REPOCREW_KV`、`BRIDGE_URL` 和加密的 `BRIDGE_SECRET`。打开 macOS 防火墙隐身模式。
-	- 依赖 Sin：**上线红线，部署前等 Sin 明确放行**；`cloudflared tunnel login` 浏览器授权；Pages 项目和自定义域名；`sudo`。
-	- 验收：
-		- 用 `kill` 结束任一 Agent，10 秒内被 launchd 拉起，地址不变。
-		- `curl -i https://api-repocrew.sin6626.me/bridge/runs` 不带密钥返回 401。
-		- 从外网访问 Mac Mini 的 8001 到 8003 端口不通。
-		- `https://repocrew.sin6626.me` 返回 200。
+- [ ] **M8** `[Main]` 聊天完整路径与遥测接线（原 T14 和 T24 的代码部分）
+	- 范围：`agents/repocrew/chat.py`、`agents/repocrew/coordinator.py`、`agents/repocrew/fetch_users_ping.py`（从 `nerdconf/shipmas-starter/fetch-agent` 原样复制）、`web/vite.config.ts`（`/u.js` 注入）、`agents/tests/`。
+	- 内容：解析仓库（V1-01 的 4 种格式加裸 `owner/repo`，裸格式先确认 GitHub 存在）；7.7 语言检测；软线回第一张卡片（至少 `Scout` 摘要和深链），完成后追加第二张；完整卡片字段按 V1-07；4 语模板；sender 冷启动限额。遥测只在文本非空的 `ChatMessage` 上调用，没有 `MS_*` 时跳过并打日志。生产构建按 `VITE_MS_PROJECT_SLUG` 注入 `/u.js`。聊天入口的 Mailbox 或直连二选一在 G-B 的 G3 定。
+	- 离线验收：
+		- `bash ops/check.sh` 退出码为 0。
+		- 4 语卡片模板各一份快照测试。
+		- 「这个方案 24/7 可用吗，and/or 怎么选」不触发管线，回用法说明。
+		- 遥测：空文本和会话控制帧不触发；请求体里没有原始 sender；遥测失败不阻塞回复；缺 `MS_*` 时跳过。
+		- `VITE_MS_PROJECT_SLUG=test pnpm -C web build` 产出的 `dist/index.html` 含 `/u.js` 和 `data-project="test"`；`pnpm -C web dev` 的页面不含。
+	- 延后实测：G-B 在 ASI:One 实发消息验 V1-07；G-C 验 `/ms/build` 显示 `Connected · live`。
 
-- [ ] **T13** `[Main]` 骨架端到端冒烟与闸门 G2、G3
-	- 范围：`.github/workflows/gate-us-egress.yml`、`.workflow/gates/g2-us-egress.md`、`.workflow/gates/g3-chat-entry.md`、`PRD.md` 5.5（聊天软线数值）、`TechStack.md` 第 9 节（结论）。
-	- 内容：生产冒烟走通浏览器、Pages、Tunnel、`Coordinator`、3 个专家、真实 LLM 和 KV。按 `TechStack.md` 第 9 节跑 G2 和 G3。
-	- 验收：
-		- 生产环境 `POST https://repocrew.sin6626.me/api/runs` 冷启动 `pallets/flask` 跑完，随后在浏览器打开 `https://repocrew.sin6626.me/api/analysis/pallets/flask?lang=en`，返回同一个 `runId`。
-		- G2 报告给出 p50、p95、失败率和 Go/No-Go 结论。不通过时，在本文件 T13 下追加迁移任务，并通知总控。
-		- G3 报告给出 Mailbox 往返时延、第二张卡片是否渲染、256 KB 消息是否送达，以及聊天入口的选择。
-		- 聊天软线已回写 `PRD.md` 5.5。
-		- 在本条下记录骨架完成时间。
-
-## 阶段 B：v1（截止 12/15 23:59）
-
-v1 必达项和可滑项以 PRD 6.1 为准。可滑项：未预热语言在运行时触发 `localize`、连线流动墨点、50 fps 验收、V1-10 的评审期自测。
-
-- [ ] **T14** `[Main]` ASI:One 聊天完整路径
-	- 范围：`agents/repocrew/chat.py`、`agents/repocrew/coordinator.py`、`agents/tests/test_chat.py`。
-	- 内容：从消息里解析仓库，支持 V1-01 的 4 种格式和裸 `owner/repo`，裸格式先向 GitHub 确认存在。按 7.7 检测语言。到软线时回第一张卡片，最少含 `Scout` 摘要和深链；管线完成后按 G3 结论追加第二张卡片。完整卡片字段按 V1-07。卡片模板做 4 语。按 sender 计冷启动限额。聊天入口按 G3 结论接 Mailbox 或直连 `/submit`。
-	- 验收：
-		- V1-07 的全部验收项。
-		- pytest：「这个方案 24/7 可用吗，and/or 怎么选」不触发管线，回用法说明。
-		- 4 语卡片模板各有一份快照测试。
-
-- [ ] **T15** `[Main]` 前端逻辑层（受保护核心）
-	- 范围：`web/src/lib/` 下的 `api.ts`、`useRunEvents.ts`、`route.ts`、`repoInput.ts`、`errors.ts`、`graph.ts`、`tour.ts`、`i18n.ts`；`web/src/i18n/en.ts`（英文基准字典，定义全部键）；`web/scripts/check-i18n.ts`；`web/src/lib/*.test.ts`。
+- [ ] **M9** `[Main]` 前端逻辑层（受保护核心，原 T15 加 MF8）
+	- 范围：`web/src/lib/` 下的 `api.ts`、`useRunEvents.ts`、`run.ts`、`route.ts`、`repoInput.ts`、`errors.ts`、`graph.ts`、`tour.ts`、`links.ts`、`agents.ts`（重新生成）、`i18n.ts` 及其测试；`web/src/i18n/en.ts`；`web/scripts/check-i18n.ts`；`web/src/App.tsx`（不带样式的占位，用于消费者冒烟）。
 	- 内容：
 		- `api.ts`：封装 PRD 5.4 的网页接口；开发环境打印每次调用的状态码、方法、URL、参数、请求头和响应体，生产构建不打印。
 		- `useRunEvents.ts`：每 500 毫秒按 `after` 轮询，按 `seq` 排序去重，`done` 后停止。
-		- `route.ts`：匹配 `/` 和 `/tour/:owner/:repo`，解析 `lang` 和 `sha` 参数，用 `history.pushState` 导航。
-		- `repoInput.ts`：V1-01 的格式与正则。
-		- `errors.ts`：PRD 5.7 每个错误码到恢复动作的映射。
-		- `graph.ts`：`Analysis` 转成 React Flow 的节点和连线，dagre 分层布局，卡片固定 240×88；`Finding.nodeIds` 聚合成节点角标，等 `map` 和 `audit` 都在时才给。
-		- `tour.ts`：导览状态机，包括 5 步、上一步和下一步、自动播放每 5 秒、点节点暂停、退出时恢复进入前的视口。
-		- `i18n.ts`：PRD 7.1 的检测顺序、`repocrew.lang`、`<html lang>`、`history.replaceState` 同步 `lang`、`Dict` 类型、`t()`、`Intl` 格式化。
-	- 验收：
-		- vitest：`repoInput` 覆盖 V1-01 的 3 个非法输入和 4 种合法格式。
-		- vitest：`useRunEvents` 收到乱序和重复的事件后，输出有序且不重复。
-		- vitest：`graph` 对同一结构的 4 种语言输出完全相同的坐标。
-		- vitest：`tour` 覆盖第 1 步时上一步不可用、第 5 步停止自动播放、点节点暂停、退出恢复视口。
-		- vitest：`i18n` 覆盖检测顺序的 4 种情况。
-		- `node web/scripts/check-i18n.ts` 和 `pnpm -C web exec tsc --noEmit` 通过。
+		- `run.ts`：`useRepoRun(repo, lang, sha?)` 返回 `{ phase, isLive, stages, notes, map, audit, analysis, stale, error, retryAfterSec }`，以及 `rerun()` 和 `retryAuditor()`。它负责：先 `GET /api/analysis`，未命中回落 `POST /api/runs`；拿 `runId` 轮询；`Architect` 完成先给 `map`，`Auditor` 完成再给 `audit`；回放、实时和 `stale` 的判定；切语言带 `sha`。
+		- `route.ts`：匹配 `/` 和 `/tour/:owner/:repo`，解析 `lang` 和 `sha`，用 `history.pushState` 导航。
+		- `repoInput.ts`：V1-01 的格式与正则。`errors.ts`：每个错误码到恢复动作的映射。
+		- `graph.ts`：`Analysis` 转 React Flow 节点和连线，dagre 分层布局，卡片固定 240×88；`map` 和 `audit` 都在时才聚合节点角标；派生函数 `neighborhood(nodeId)`、`excerptFor(path)`、`citedLines(path)`。
+		- `tour.ts`：导览纯状态机，进入时由 UI 传入当前视口，退出时返还；5 步、上一步和下一步、自动播放每 5 秒、点节点暂停。
+		- `links.ts`：`fileUrl(repo, ref)` 按 V7 拼锁定 commit 的 GitHub 链接，`agentProfileUrl(address)`，路径段做 URL 编码。
+		- `agents.ts`：`print_addresses.py --ts` 生成的 4 个 prod 地址常量。
+		- `i18n.ts`：PRD 7.1 检测顺序、`repocrew.lang`、`<html lang>`、`history.replaceState` 同步 `lang`、`Dict` 类型、`t()`、`Intl` 格式化。`en.ts` 只种逻辑层用的键：错误码和语言名。
+		- `check-i18n.ts`：空值检查；`web/src/components/` 下出现中日韩字符即失败。
+	- 离线验收：
+		- `bash ops/check.sh` 退出码为 0，其中包含 `check-i18n.ts`。
+		- vitest：`repoInput` 覆盖 V1-01 的 3 个非法输入和 4 种合法格式；`useRunEvents` 乱序和重复事件去重；`graph` 对同一结构的 4 种语言输出完全相同的坐标；`tour` 覆盖第 1 步上一步不可用、第 5 步停止自动播放、点节点暂停、退出返还视口；`i18n` 检测顺序 4 种情况；`links` 的编码。
+		- 消费者冒烟：不带样式的占位 `App.tsx` 在 `ops/dev-up.sh` 加 `ops/seed-local-kv.sh` 环境下，跑通预设回放、冷启动直播和导览步进各一次，截图或日志作证据。
+	- 延后实测：无。
 
-- [ ] **T16** `[UI]` 双主题 token、字体与顶栏外壳
-	- 范围：`web/src/theme/`（`tokens.css`、主题 store、`repocrew-paper` 和 `repocrew-blueprint` 两个 Shiki 主题）、`web/index.html`（防 FOUC 脚本）、`web/src/components/ui/`（`pnpm dlx shadcn@4.24.1` 初始化 Base 版及所需组件）、`web/src/components/TopBar.tsx`、`web/src/i18n/zh.ts`、`web/src/i18n/ja.ts`、`web/src/i18n/ko.ts`、`web/scripts/check-hex.sh`、字体引入。
-	- 设计依据：高速迭代免 Ryugi 画板，按 `TechStack.md` 方向 A 制图台双主题规范直接实现，并在真实浏览器里自查。本条对应 6.2、6.5、6.8、6.9。
-	- 禁碰：P1 到 P7 全部。语言切换器只调用 `web/src/lib/i18n.ts`，不改它。`web/index.html` 只加防 FOUC 脚本，不动 `/u.js` 位置。
-	- 验收：
-		- 自查矩阵截图：1440px 和 375px，乘以 `light` 和 `dark`，乘以 4 种语言。截图放 `.workflow/sweep/selfcheck/T16/`。
-		- 两套主题各刷新 10 次，首帧都不先闪成另一套颜色。
-		- 切换主题时没有残留旧色。
-		- `bash web/scripts/check-hex.sh` 和 `node web/scripts/check-i18n.ts` 通过。
-		- 键盘能操作语言切换器和主题切换器，焦点环可见。切换语言后 `<html lang>` 和 URL 的 `lang` 同步。
+- [ ] **U1** `[UI]` 双主题 token、字体、顶栏与首页（原 T16 和 T17）
+	- 范围：`web/src/theme/`（`tokens.css`、主题 store、`repocrew-paper` 和 `repocrew-blueprint` 两个 Shiki 主题）、`web/index.html`（防 FOUC 脚本）、`web/src/components/ui/`（`pnpm dlx shadcn@4.24.1` 初始化 Base 版及所需组件）、`web/src/components/TopBar.tsx`、`web/src/components/home/`、`web/src/App.tsx`、`web/src/main.tsx`、`web/src/i18n/*.ts`、`web/package.json`（只加 `TechStack.md` 5.1 列出的包）、字体引入。
+	- 设计依据：高速迭代免 Ryugi 画板，按 `TechStack.md` 方向 A 制图台双主题规范直接实现，并在真实浏览器里自查。本条对应 6.2、6.5、6.6 的首屏、6.8、6.9。
+	- 内容：两套主题与切换器；语言切换器只调用 `i18n.ts`；首屏图纸、仓库输入框（校验用 `repoInput.ts`）、4 张文字预设卡片 A-01 到 A-04（`fetchai/uAgents` 第一张），点击后交给 `useRepoRun`。
+	- 禁碰：P1 到 P8 全部。
+	- 离线验收：
+		- `bash ops/check.sh` 退出码为 0。
+		- V1-01 的界面验收项。「停掉 Mac Mini 服务时预设 1 秒出图」在本地用「`dev-down` 后只留 `wrangler pages dev` 与本地 KV」模拟。
+		- 两套主题各刷新 10 次，首帧不先闪成另一套颜色；切换主题没有残留旧色。
+		- 键盘能操作两个切换器，焦点环可见；切换语言后 `<html lang>` 和 URL 的 `lang` 同步。
+		- 4 张正交截图：1440 浅色 zh、1440 暗色 en、375 浅色 ja、375 暗色 ko，放 `.workflow/sweep/selfcheck/U1/`。
+	- 延后实测（G-C）：生产环境停掉 Mac Mini 服务后预设 1 秒出图。
 
-- [ ] **T17** `[UI]` 首页与 4 张预设卡片
-	- 范围：`web/src/components/home/`、`web/src/App.tsx`（路由出口）。
-	- 设计依据：高速迭代免 Ryugi 画板，按 `TechStack.md` 方向 A 制图台双主题规范直接实现，并在真实浏览器里自查。本条对应 6.6 的首屏。
-	- 内容：整页是一张图纸。仓库输入框做成图纸的标题字段。4 张文字预设卡片编号 A-01 到 A-04，顺序为 `fetchai/uAgents`、`pallets/flask`、`honojs/hono`、`umami-software/umami`。非法输入的提示用 `repoInput.ts` 的结果。点击预设走 `GET /api/analysis`，未命中时回落 `POST /api/runs`，这两步都由 `api.ts` 提供。
-	- 禁碰：P1 到 P7 全部。不在组件里自己解析仓库地址，不自己拼接口 URL。
-	- 验收：
-		- V1-01 的全部验收项。「停掉 Mac Mini 服务」一项在本地用「停掉 4 个 Agent、本地 KV 有数据」模拟，生产环境在 T25 复验。
-		- 自查矩阵截图放 `.workflow/sweep/selfcheck/T17/`。
-
-- [ ] **T18** `[UI]` 制图台画布
-	- 范围：`web/src/components/canvas/`（节点卡、连线、两层网格、画布控件）。
-	- 设计依据：高速迭代免 Ryugi 画板，按 `TechStack.md` 方向 A 制图台双主题规范直接实现，并在真实浏览器里自查。本条对应 6.4 和 6.6 的节点卡与连线。
-	- 内容：`<ReactFlow forceColorMode={resolvedTheme}>`；`.react-flow` 覆盖块；节点卡 240×88；窄角实心箭头；连线标签打断连线；缩放范围 0.25 到 2；**适应视图** 按钮；角标等 `map` 和 `audit` 都在才显示；非焦点节点变 `construction` 虚线框；流动墨点（可滑）。
-	- 禁碰：P1 到 P7 全部。节点坐标和角标数据只来自 `graph.ts`，不在组件里重新布局或重新聚合。
-	- 验收：
-		- V1-03 的全部验收项，50 fps 一项可滑。
-		- 用 10 个节点、24 条连线的夹具图截图。
-		- 切换主题后视口位置不变，节点组件不重渲染（React DevTools Profiler 截图）。
-		- 自查矩阵截图放 `.workflow/sweep/selfcheck/T18/`。
-
-- [ ] **T19** `[UI]` 标题栏指挥条、说明栏、横幅与错误卡
-	- 范围：`web/src/components/titleblock/`、`web/src/components/notes/`、`web/src/components/banners/`、`web/src/components/errors/`、`web/src/components/AgentText.tsx`。
-	- 设计依据：高速迭代免 Ryugi 画板，按 `TechStack.md` 方向 A 制图台双主题规范直接实现，并在真实浏览器里自查。本条对应 6.6 的标题栏和说明栏。
-	- 内容：
-		- 标题栏：三位专家的形状和笔色、缩略地址加复制、耗时、模型名、图号 `fullName@短 sha`、回放标签和时间、`Coordinator ↗`。
-		- 说明栏：实况发言，用 `<AgentText>` 渲染，只按反引号切出 `<code>`。
-		- **实时重跑** 按钮；**在 ASI:One 与 @repocrew 对话** 链接和复制提示词 `analyze <owner>/<repo>`。
-		- 覆盖率横幅、`stale` 横幅、`localize` 失败提示。
-		- PRD 5.7 每个错误码的错误卡和恢复动作，映射来自 `errors.ts`。
-		- 375px 下标题栏收成底部一行。
-	- 禁碰：P1 到 P7 全部。事件顺序和去重只来自 `useRunEvents.ts`；回放状态不加任何进度动画（P7）。
-	- 验收：
-		- V1-02 和 V1-08 中属于界面的验收项。
-		- 冷启动时，`Architect` 和 `Auditor` 在标题栏里同时进入 `started`。
-		- 每个错误码用模拟事件渲染一次并截图。
+- [ ] **U2** `[UI]` 制图台画布与 J2 直播页（原 T18 和 T19）
+	- 范围：`web/src/components/canvas/`、`titleblock/`、`notes/`、`banners/`、`errors/`、`web/src/components/AgentText.tsx`、`web/src/i18n/*.ts`。
+	- 设计依据：高速迭代免 Ryugi 画板，按 `TechStack.md` 方向 A 制图台双主题规范直接实现，并在真实浏览器里自查。本条对应 6.4 和 6.6 的节点卡、连线、标题栏、说明栏。
+	- 内容：`<ReactFlow forceColorMode={resolvedTheme}>`；节点卡 240×88；窄角实心箭头；连线标签打断连线；两层网格；缩放 0.25 到 2；**适应视图**；非焦点节点变 `construction` 虚线框。标题栏（形状和笔色、地址缩略加复制、耗时、模型名、图号 `fullName@短 sha`、回放标签、`Coordinator ↗`）；说明栏用 `<AgentText>`；**实时重跑**；**在 ASI:One 与 @repocrew 对话** 与复制提示词；覆盖率横幅、`stale` 横幅、语言回退提示（`analysis.lang` 与请求语言不同时）；每个错误码的错误卡。数据全部来自 `useRepoRun`、`graph.ts`、`links.ts`、`agents.ts`。
+	- 禁碰：P1 到 P8 全部。
+	- 离线验收：
+		- `bash ops/check.sh` 退出码为 0。
+		- V1-02、V1-03 和 V1-08 的界面验收项。
+		- 用 `shared/fixtures/` 的事件序列回放直播：`Architect` 和 `Auditor` 在标题栏同时进入 `started`；回放状态没有进度动画。
+		- 每个错误码用夹具渲染一次并截图。
 		- `<AgentText>` 渲染含 URL 的发言时，DOM 里没有 `<a>`。
-		- 自查矩阵截图放 `.workflow/sweep/selfcheck/T19/`。
+		- 切换主题后视口不动。
+		- 4 张正交截图放 `.workflow/sweep/selfcheck/U2/`。
 
-- [ ] **T20** `[UI]` 修订表评审面板与节点详图抽屉
-	- 范围：`web/src/components/revisions/`、`web/src/components/drawer/`、`web/src/theme/shiki.ts`（高亮封装）。
-	- 设计依据：高速迭代免 Ryugi 画板，按 `TechStack.md` 方向 A 制图台双主题规范直接实现，并在真实浏览器里自查。本条对应 6.3 和 6.6 的修订表与抽屉。
-	- 内容：
-		- 修订表：每条发现一行；`nodeIds` 为空的发现只在这里出现；`Auditor` 失败时显示原因和 **重试**，**重试** 调用 `api.ts` 的 `retry: "auditor"`。
-		- 抽屉：Base UI Drawer，宽 440px。Shiki 用 `shiki/core` 加 JS 正则引擎，语言包按扩展名懒加载，双主题靠 CSS 变量切换，被引用的行加 `data-cited`。文件没有对应 `Excerpt` 时，只显示锁定 commit 的链接和「未读取该文件源码」。打开时高亮上下游连线，其余变暗。Esc 关闭，点另一个节点切换内容。
-	- 禁碰：P1 到 P7 全部。GitHub 链接只用服务端给的路径和 `commitSha` 拼接规则（V7），不渲染 LLM 文本里的链接。
-	- 验收：
-		- V1-04 的全部验收项，抽屉 300ms 内打开。
-		- 切换主题时代码块不重新高亮：切换前后代码块的 DOM 节点是同一个。
-		- `ls web/dist/assets | grep -i wasm` 没有命中。
-		- 首屏网络请求里没有 Shiki 语言包，打开抽屉后才请求。
-		- 自查矩阵截图放 `.workflow/sweep/selfcheck/T20/`。
-
-- [ ] **T21** `[UI]` 5 步详图索引圈导览
-	- 范围：`web/src/components/tour/`。
-	- 设计依据：高速迭代免 Ryugi 画板，按 `TechStack.md` 方向 A 制图台双主题规范直接实现，并在真实浏览器里自查。本条对应 6.6 的导览和 6.7 的镜头参数。
-	- 内容：状态全部来自 `tour.ts`。详图索引圈直径 28px。左下讲解面板固定 6 行高。上一步、播放、下一步三个图标按钮固定在面板左缘。键盘 ← 和 → 切步，空格切换自动播放，Esc 退出。镜头用 `fitView` 的 smooth 插值，720ms。焦点节点和连线高亮，其余变 `construction`。系统开启减少动态效果时，镜头直接跳到目标位置。
-	- 禁碰：P1 到 P7 全部。不在组件里另写一套步骤或计时逻辑。
-	- 验收：
-		- V1-05 的全部验收项。
+- [ ] **U3** `[UI]` 修订表、节点详图抽屉与 5 步导览（原 T20 和 T21）
+	- 范围：`web/src/components/revisions/`、`drawer/`、`tour/`、`web/src/theme/shiki.ts`、`web/src/i18n/*.ts`。
+	- 设计依据：高速迭代免 Ryugi 画板，按 `TechStack.md` 方向 A 制图台双主题规范直接实现，并在真实浏览器里自查。本条对应 6.3、6.6 的修订表、抽屉、导览和 6.7。
+	- 内容：修订表（**重试** 调用 `retryAuditor()`）；静态修订云；Base UI Drawer 440px，Shiki 用 `shiki/core` 加 JS 正则引擎、语言包按扩展名懒加载、双主题靠 CSS 变量，引用行用 `citedLines()`；没有片段时只显示 `fileUrl()` 链接和「未读取该文件源码」；上下游高亮用 `neighborhood()`。导览状态全部来自 `tour.ts`：详图索引圈、左下讲解面板固定 6 行高、按钮固定在面板左缘、键盘 ← → 空格 Esc、`fitView` smooth 720ms、减少动态效果时直接跳转、点节点立即打断。
+	- 禁碰：P1 到 P8 全部。
+	- 离线验收：
+		- `bash ops/check.sh` 退出码为 0。
+		- V1-04 和 V1-05 的全部验收项，抽屉 300ms 内打开。
+		- 切换主题时代码块不重新高亮：切换前后是同一个 DOM 节点。
+		- `ls web/dist/assets | grep -i wasm` 没有命中；首屏没有请求 Shiki 语言包，打开抽屉后才请求。
 		- 4 种语言下讲解面板高度相同，控件位置不动。
-		- 自动播放中点任意节点，镜头立即停下。
-		- 自查矩阵截图放 `.workflow/sweep/selfcheck/T21/`。
+		- 4 张正交截图放 `.workflow/sweep/selfcheck/U3/`。
 
-- [ ] **T22** `[UI]` 375px、双主题与四语全量自查
-	- 范围：T16 到 T21 涉及的 UI 组件和样式文件，只做修正。
+- [ ] **U4** `[UI]` 375px、双主题与四语全量自查（原 T22）
+	- 范围：U1 到 U3 涉及的 UI 组件和样式文件，只做修正。
 	- 设计依据：高速迭代免 Ryugi 画板，按 `TechStack.md` 方向 A 制图台双主题规范直接实现，并在真实浏览器里自查。本条对应第 8 节的自查矩阵。
 	- 内容：在 1440px 和 375px、`light` 和 `dark`、4 种语言下走完 J1 和 J2。375px 下抽屉是底部弹层，标题栏收成底部一行，可点区域 ≥ 44×44。
-	- 禁碰：P1 到 P7 全部。
-	- 验收：
-		- 16 种组合的截图放 `.workflow/sweep/selfcheck/T22/`。
-		- 每种组合都没有横向滚动、文字裁切、元素重叠和异常换行，间距落在 4px 网格上。
-		- 只用键盘能走完 J1。
-		- 开启减少动态效果时，没有流动墨点，镜头没有插值动画。
+	- 禁碰：P1 到 P8 全部。
+	- 离线验收：
+		- `bash ops/check.sh` 退出码为 0。
+		- 16 种组合的截图放 `.workflow/sweep/selfcheck/U4/`，每种都没有横向滚动、文字裁切、元素重叠和异常换行，间距落在 4px 网格上。
+		- 只用键盘能走完 J1。开启减少动态效果时镜头没有插值动画。
 		- 验色前已对 localhost 关闭 `Profile 6` 的暗色扩展，或使用干净的 profile。
 
-- [ ] **T23** `[Main]` 预设预热与名单锁定
-	- 范围：`agents/scripts/warm_presets.py`。
-	- 内容：4 个预设各跑一次真实管线生成 `baseLang`，再用 `localize` 生成其余 3 种语言，写入两层缓存。`stages[].provider` 不是 `asi-one` 的结果作废重跑。输出每个预设的节点数、发现数，以及 4 语截图路径，交 Sin 看图锁定名单（PRD V1-01）。
-	- 验收：
-		- 16 个 `GET /api/analysis/<owner>/<repo>?lang=<lang>` 全部返回 200，`stages[].provider` 全为 `asi-one`。
-		- 同一预设 4 种语言的节点 id 集合相同。
-		- 预热过程的 KV 写入总数 ≤ 32 次。
-		- Sin 确认名单，或给出替换的仓库。
+## 触发式闸门
 
-- [ ] **T24** `[Main]` 遥测接线
-	- 范围：`agents/repocrew/fetch_users_ping.py`（从 `nerdconf/shipmas-starter/fetch-agent` 原样复制）、`agents/repocrew/chat.py`、`web/index.html`、`web/vite.config.ts`、`agents/tests/test_telemetry.py`。
-	- 内容：`Coordinator` 只在文本非空的 `ChatMessage` 上调 `track_shipmas_user(sender)`。生产构建按 `VITE_MS_PROJECT_SLUG` 往 `index.html` 注入 `<script defer src="https://app.merryshipmas.com/u.js" data-project="<slug>"></script>`，开发环境不注入。
-	- 依赖 Sin：`MS_PROJECT_ID`、`MS_INGEST_KEY` 和项目 slug。
+- [ ] **G-A** `[Main]` ASI:One 与 GitHub 实测（原 T07，及 M3、M4、M5 的延后实测）
+	- 触发：`GITHUB_TOKEN`、`ASI_ONE_API_KEY`、`FALLBACK_API_KEY` 到位。到位即插到队首。
+	- 范围：`agents/scripts/gate_asi_one.py`、`.workflow/gates/g1-asi-one.md`、`PRD.md` 5.5（只做数值校准）、`TechStack.md` 3.6 和 3.8；G1 结果要求时修改 `agents/repocrew/llm.py`。
+	- 内容：按 `TechStack.md` 第 9 节 G1 执行；M3、M4、M5 的延后实测。全部在 dev profile 下跑，结果只进 dev 缓存。
 	- 验收：
-		- V1-09 的全部验收项。
-		- pytest：空文本和会话控制帧不触发遥测；请求体里没有原始 sender；遥测失败不阻塞回复。
-		- `pnpm -C web build` 产出的 `dist/index.html` 含 `/u.js` 和 `data-project`；`pnpm -C web dev` 打开的页面不含。
+		- 报告写明：structured output 能否与 `stream=True` 共存；`asi1-mini` 和 `asi1` 各在 4 个预设上跑 2 次的严格 JSON 合格率；首 token 时延和输出速率的 p50 与 p95。
+		- 选定的模型写进 `TechStack.md` 3.6；`PRD.md` 5.5 数值回写，修订记录登记一行。
+		- 4 个预设的 `Scout` 用只读 Token 跑通；`pallets/flask` 的真实 `Architect` 和 `Auditor` 输出通过校验；`expressjs/express` 的 dev 冷启动跑通。
 
-- [ ] **T25** `[Main]` 全链路集成冒烟与 v1 发布登记
-	- 范围：`SHIP-LOG.md`（新建）、`.workflow/gates/v1-acceptance.md`、`agents/AGENTVERSE_README.md`（定稿）。
-	- 内容：逐条跑 PRD 6.1 的必达清单和 V1-01 到 V1-10 的验收。停掉 Mac Mini 上的 `cloudflared` 和 4 个 Agent，验证预设 1 秒出图。重启 Mac Mini，验证自动恢复。在 ASI:One 对 3 个仓库发消息。写 `SHIP-LOG.md` 的 v1 条目，列出从官方 starter 复制的文件（PRD M3）。
-	- 依赖 Sin：**生产发布前等 Sin 明确放行**；Builder MCP 登记；对外发帖；去给 2 条 notes。
+- [ ] **G-B** `[Main]` 生产骨架、G2 与 G3（原 T12 和 T13）
+	- 触发：Sin 放行生产部署，Cloudflare 资源与 `sudo` 到位。
+	- 范围：`ops/launchd/`、`ops/cloudflared/config.example.yml`、`ops/gate-cold-start.sh`、`.github/workflows/gate-us-egress.yml`、`.workflow/gates/g2-us-egress.md`、`.workflow/gates/g3-chat-entry.md`、`PRD.md` 5.5（聊天软线）、`TechStack.md` 第 9 节（结论）。
+	- 内容：生产 worktree 切到放行的 commit；5 个 LaunchDaemon（替换 S1 的用户级 LaunchAgent）；具名 Tunnel；`wrangler pages deploy` 直传；Pages 绑定 `REPOCREW_KV`、`BRIDGE_URL`、加密的 `BRIDGE_SECRET`；macOS 防火墙隐身模式。生产冒烟和 G2 一律用非预设仓库 `expressjs/express`。G2 按 `TechStack.md` 第 9 节：本机基线 3 次，Actions 7 个作业 `max-parallel: 1` 各串行 3 次。G3 测 Mailbox 往返、第二张卡片渲染和 256 KB 消息，并定聊天入口。
 	- 验收：
-		- `.workflow/gates/v1-acceptance.md` 里每条验收项都有结论和证据路径。
-		- 没达成的项列为滑到 v2，并写进下方 v2 区块。
+		- 用 `kill` 结束任一 Agent，10 秒内被拉起，地址不变。
+		- `curl -i https://api-repocrew.sin6626.me/bridge/runs` 不带密钥返回 401；从外网访问 8001 到 8003 不通。
+		- 生产 `POST https://repocrew.sin6626.me/api/runs` 冷启动 `expressjs/express` 跑完，随后 `GET /api/analysis/expressjs/express?lang=en` 返回同一个 `runId`；用 `CF_KV_API_TOKEN` curl 读回 KV 的两个键。
+		- G2 报告给出 p50、p95、失败率和 Go/No-Go 结论；不通过时在本条下追加迁移任务并通知总控。
+		- G3 报告给出往返时延、第二张卡片是否渲染、256 KB 消息是否送达和聊天入口的选择；聊天软线回写 `PRD.md` 5.5。
+		- ASI:One 实发消息通过 V1-07 的验收。
+		- 在本条下记录骨架完成时间。
+
+- [ ] **G-C** `[Main]` 预设预热、遥测实连与 v1 发布（原 T23、T24 的实连部分和 T25）
+	- 触发：U4、G-A、G-B 都通过。
+	- 范围：`agents/scripts/warm_presets.py`、`SHIP-LOG.md`（新建）、`.workflow/gates/v1-acceptance.md`、`agents/AGENTVERSE_README.md`（定稿）。
+	- 内容：
+		- `warm_presets.py --replace`：运维专用，不经桥接暴露。删除本机对应键并覆盖 KV 键后重跑；`baseLang` 定为 `en`，其余 3 种语言用 `localize` 生成；`provider` 不是 `asi-one` 的结果不落盘。
+		- Sin 看 4 语截图锁定预设名单（PRD V1-01）。
+		- `/u.js` 实连，`/ms/build` 显示 `Connected · live`。
+		- 逐条跑 PRD 6.1 的必达清单和 V1-01 到 V1-10 的验收；停掉 Mac Mini 上的 `cloudflared` 和 4 个 Agent，验证预设 1 秒出图。
+		- 写 `SHIP-LOG.md` 的 v1 条目，列出从官方 starter 复制的文件（PRD M3）。
+	- 验收：
+		- 16 个 `GET /api/analysis/<owner>/<repo>?lang=<lang>` 全部 200，`stages[].provider` 全为 `asi-one`；同一预设 4 种语言的节点 id 集合相同；预热的 KV 写入总数 ≤ 32 次。
+		- `.workflow/gates/v1-acceptance.md` 里每条验收项都有结论和证据路径；没达成的项写进下方 v2 区块。
 		- `SHIP-LOG.md` 有 v1 条目，Builder MCP 已登记。
+		- 全部提交并推送之后，最后一步由 Sin 手动重启 Mac Mini：不登录，对非预设仓库冷启动成功（V1-10，PRD 第 9 节 F7）。只验进程被拉起不算通过。
 
-## 阶段 C：后续里程碑（v1 交付后再细拆）
+## 后续里程碑（v1 交付后再细拆）
 
 ### v2：追问与分享（截止 12/17 12:00）
 
@@ -316,7 +277,9 @@ v1 必达项和可滑项以 PRD 6.1 为准。可滑项：未预热语言在运�
 - PRD V2-02 分享链接：复制按钮带 `lang` 和 `sha`；Pages Functions 用 `HTMLRewriter` 按语言改写 OG 标签。
 - PRD V2-03 README 动态 SVG 徽章：`GET /badge/{owner}/{repo}.svg` 只读 KV。
 - PRD V2-04 架构摘要卡。
-- v1 滑入项：在 T25 的验收报告里确定后补进这里。
+- 从 v1 移来的签名动效（只在 `isLive` 时触发）：连线流动墨点、连线逐笔画出、修订云绘制动画，以及 V1-03 的 50 fps 验收。
+- v1 可滑项：异语言请求撞上在飞 run 时的排队逻辑、指挥条直播 `localize` 的界面、任意仓库的翻译质量调优、V1-10 的评审期自测。
+- G-C 验收报告里未达成的项。
 
 ### v3：Repo Duel，Shelled AI Power-Up（截止 12/18 23:59）
 
