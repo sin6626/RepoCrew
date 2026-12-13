@@ -16,11 +16,11 @@ export default function App() {
 	useState(() => initLang());
 	const lang = useLang();
 	const route = useRoute();
-	const viewLang = route.lang ?? lang;
+	const viewLang = lang;
 
+	// One replaceState for `?lang=` and `?sha=`: switching language on a page adds no history entry (PRD 7.2).
 	function switchLang(next: Lang, sha: string | null) {
-		setLang(next);
-		if (route.name === "tour") navigate(tourHref(route.owner, route.repo, { lang: next, sha }));
+		setLang(next, route.name === "tour" ? { sha } : {});
 	}
 
 	return (
@@ -29,11 +29,13 @@ export default function App() {
 				<a href={homeHref(viewLang)} onClick={(event) => (event.preventDefault(), navigate(homeHref(viewLang)))}>
 					RepoCrew
 				</a>{" "}
-				{LANGS.map((code) => (
-					<button key={code} type="button" data-testid={`lang-${code}`} disabled={code === viewLang} onClick={() => switchLang(code, route.name === "tour" ? route.sha : null)}>
-						{t(`languages.${code}`, {}, viewLang)}
-					</button>
-				))}
+				{/* On a result page only the page knows the shown commit, so the language buttons live there. */}
+				{route.name !== "tour" &&
+					LANGS.map((code) => (
+						<button key={code} type="button" data-testid={`lang-${code}`} disabled={code === viewLang} onClick={() => switchLang(code, null)}>
+							{t(`languages.${code}`, {}, viewLang)}
+						</button>
+					))}
 			</nav>
 			{route.name === "tour" ? (
 				<TourPage key={`${route.owner}/${route.repo}`} owner={route.owner} repo={route.repo} lang={viewLang} sha={route.sha} onSwitchLang={switchLang} />

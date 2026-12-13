@@ -4,7 +4,8 @@ import { type BrowserEnv, LOCATION_EVENT, STORAGE_KEY, detectLang, formatSeconds
 function fakeEnv(href: string, stored: string | null, languages: string[]) {
 	const store = new Map(stored ? [[STORAGE_KEY, stored]] : []);
 	const location = { href, search: new URL(href).search };
-	const env: BrowserEnv & { events: string[] } = {
+	const handlers = new Map<string, Set<() => void>>();
+	const env: BrowserEnv & { events: string[]; fire: (type: string) => void; visit: (path: string) => void } = {
 		location,
 		history: {
 			state: null,
@@ -16,7 +17,22 @@ function fakeEnv(href: string, stored: string | null, languages: string[]) {
 		storage: { getItem: (key) => store.get(key) ?? null, setItem: (key, value) => void store.set(key, value) },
 		languages,
 		root: { lang: "" },
-		dispatch: (event) => (env.events.push(event.type), true),
+		dispatch: (event) => {
+			env.events.push(event.type);
+			env.fire(event.type);
+			return true;
+		},
+		listen: (type, handler) => {
+			if (!handlers.has(type)) handlers.set(type, new Set());
+			handlers.get(type)!.add(handler);
+			return () => handlers.get(type)!.delete(handler);
+		},
+		fire: (type) => handlers.get(type)?.forEach((handler) => handler()),
+		/** What the browser does on pushState or on back/forward: the URL changes, nothing else. */
+		visit: (path) => {
+			location.href = new URL(path, location.href).href;
+			location.search = new URL(location.href).search;
+		},
 		events: [],
 	};
 	return { env, store };
@@ -57,8 +73,51 @@ describe("applying the language", () => {
 		const { env, store } = fakeEnv("https://repocrew.sin6626.me/?lang=en", null, ["en-US"]);
 		initLang(env);
 		expect(env.history.replaceState).not.toHaveBeenCalled();
-		setLang("ko", env);
+		setLang("ko", {}, env);
 		expect([getLang(), env.root.lang, store.get(STORAGE_KEY), new URL(env.location.href).searchParams.get("lang")]).toEqual(["ko", "ko", "ko", "ko"]);
+	});
+});
+
+describe("following the URL (back, forward and in-app navigation)", () => {
+	const SHA = "49943b5a94413a530761350f04e896f76e8d620e";
+
+	it("back to /?lang=en after switching to zh restores en everywhere but leaves the user's choice in storage", () => {
+		const { env, store } = fakeEnv("https://repocrew.sin6626.me/?lang=en", null, ["en-US"]);
+		initLang(env);
+		env.visit("/tour/pallets/flask?lang=en");
+		env.fire(LOCATION_EVENT);
+		setLang("zh", { sha: SHA }, env);
+		expect([getLang(), env.root.lang, store.get(STORAGE_KEY)]).toEqual(["zh", "zh", "zh"]);
+		env.visit("/?lang=en");
+		env.fire("popstate");
+		expect([getLang(), env.root.lang, store.get(STORAGE_KEY)]).toEqual(["en", "en", "zh"]);
+		env.visit("/tour/pallets/flask?lang=ja");
+		env.fire(LOCATION_EVENT);
+		expect([getLang(), env.root.lang, store.get(STORAGE_KEY)]).toEqual(["ja", "ja", "zh"]);
+	});
+
+	it("ignores URLs without a usable ?lang=", () => {
+		const { env } = fakeEnv("https://repocrew.sin6626.me/?lang=ko", null, []);
+		initLang(env);
+		for (const path of ["/", "/?lang=fr"]) {
+			env.visit(path);
+			env.fire("popstate");
+			expect([getLang(), env.root.lang]).toEqual(["ko", "ko"]);
+		}
+	});
+
+	it("switching language on a result page updates ?lang= and ?sha= in one replaceState", () => {
+		const { env } = fakeEnv("https://repocrew.sin6626.me/tour/pallets/flask?lang=en", null, []);
+		initLang(env);
+		env.events.length = 0;
+		setLang("ja", { sha: SHA }, env);
+		expect(env.history.replaceState).toHaveBeenCalledTimes(1);
+		expect(env.history.replaceState).toHaveBeenCalledWith(null, "", `/tour/pallets/flask?lang=ja&sha=${SHA}`);
+		expect(env.events).toEqual([LOCATION_EVENT]);
+		setLang("ja", { sha: SHA }, env);
+		expect(env.history.replaceState).toHaveBeenCalledTimes(1);
+		setLang("ko", { sha: null }, env);
+		expect(env.location.href).toBe("https://repocrew.sin6626.me/tour/pallets/flask?lang=ko");
 	});
 });
 

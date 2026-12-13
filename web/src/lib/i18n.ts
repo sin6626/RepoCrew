@@ -44,6 +44,8 @@ export interface BrowserEnv {
 	languages: readonly string[];
 	root: { lang: string };
 	dispatch: (event: Event) => boolean;
+	/** Subscribes to a window event and returns the unsubscribe function. */
+	listen: (type: string, handler: () => void) => () => void;
 }
 
 function browserEnv(): BrowserEnv {
@@ -60,20 +62,45 @@ function browserEnv(): BrowserEnv {
 		languages: navigator.languages?.length ? navigator.languages : [navigator.language],
 		root: document.documentElement,
 		dispatch: (event) => window.dispatchEvent(event),
+		listen: (type, handler) => {
+			window.addEventListener(type, handler);
+			return () => window.removeEventListener(type, handler);
+		},
 	};
 }
 
 let current: Lang = "en";
 const listeners = new Set<() => void>();
+let stopFollowing: (() => void) | null = null;
 
-function apply(env: BrowserEnv, lang: Lang): void {
+function notify(): void {
+	listeners.forEach((listener) => listener());
+}
+
+/** Mirrors `lang` (and `sha`, when given) into `<html lang>` and the URL with one replaceState: no new history entry. */
+function apply(env: BrowserEnv, lang: Lang, sha?: string | null): void {
 	env.root.lang = lang;
 	const url = new URL(env.location.href);
-	if (url.searchParams.get("lang") !== lang) {
-		url.searchParams.set("lang", lang);
+	const before = url.search;
+	url.searchParams.set("lang", lang);
+	if (sha) url.searchParams.set("sha", sha);
+	else if (sha === null) url.searchParams.delete("sha");
+	if (url.search !== before) {
 		env.history.replaceState(env.history.state, "", `${url.pathname}${url.search}${url.hash}`);
 		env.dispatch(new Event(LOCATION_EVENT));
 	}
+}
+
+/**
+ * Back, forward and in-app navigation can land on a URL whose `?lang=` differs from the current language; the URL wins
+ * (PRD 7.1). Following it is not a user choice, so localStorage keeps the language the user last picked.
+ */
+function followUrl(env: BrowserEnv): void {
+	const lang = matchLang(new URL(env.location.href).searchParams.get("lang"));
+	if (!lang || lang === current) return;
+	current = lang;
+	env.root.lang = lang;
+	notify();
 }
 
 function readStored(env: BrowserEnv): string | null {
@@ -88,20 +115,26 @@ function readStored(env: BrowserEnv): string | null {
 export function initLang(env: BrowserEnv = browserEnv()): Lang {
 	current = detectLang({ search: env.location.search, stored: readStored(env), languages: env.languages });
 	apply(env, current);
-	listeners.forEach((listener) => listener());
+	stopFollowing?.();
+	const stops = ["popstate", LOCATION_EVENT].map((type) => env.listen(type, () => followUrl(env)));
+	stopFollowing = () => stops.forEach((stop) => stop());
+	notify();
 	return current;
 }
 
-/** A manual switch (PRD 7.2): remembered in localStorage, mirrored into `<html lang>` and `?lang=` without a reload. */
-export function setLang(lang: Lang, env: BrowserEnv = browserEnv()): void {
+/**
+ * A manual switch (PRD 7.2): remembered in localStorage and mirrored into `<html lang>` and the URL without a reload.
+ * On a result page pass the shown commit as `sha`, so `?lang=` and `?sha=` change in the same replaceState.
+ */
+export function setLang(lang: Lang, options: { sha?: string | null } = {}, env: BrowserEnv = browserEnv()): void {
 	try {
 		env.storage?.setItem(STORAGE_KEY, lang);
 	} catch {
 		// storage full or blocked: the switch still applies for this page
 	}
 	current = lang;
-	apply(env, lang);
-	listeners.forEach((listener) => listener());
+	apply(env, lang, options.sha);
+	notify();
 }
 
 export function getLang(): Lang {
