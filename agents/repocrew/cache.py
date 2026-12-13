@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 import time
 from collections.abc import Callable
@@ -6,10 +7,17 @@ from pathlib import Path
 from urllib.parse import quote
 from uuid import uuid4
 
+import httpx
+
+from repocrew.config import Profile
 from repocrew.models import Analysis, Lang, RepoRef, RepoSnapshot
 
 HEAD_TTL_SEC = 600
 LANGS: tuple[Lang, ...] = ("en", "zh", "ja", "ko")
+CF_API = "https://api.cloudflare.com/client/v4"
+KV_ENV = ("CF_ACCOUNT_ID", "CF_KV_NAMESPACE_ID", "CF_KV_API_TOKEN")
+KV_TIMEOUT_SEC = 10
+LOGGER = logging.getLogger("repocrew.cache")
 
 
 def repo_key(repo: RepoRef) -> str:
@@ -20,10 +28,46 @@ def analysis_key(repo: RepoRef, sha: str, lang: Lang) -> str:
 	return f"analysis:{repo_key(repo)}@{sha}:{lang}"
 
 
+def encode(value) -> str:
+	return json.dumps(value, ensure_ascii=False)
+
+
+class KV:
+	"""Edge replica in Cloudflare KV. Only `analysis:` and `latest:` live there (PRD 5.8)."""
+
+	def __init__(self, account_id: str, namespace_id: str, token: str):
+		self.base = f"{CF_API}/accounts/{quote(account_id, safe='')}/storage/kv/namespaces/{quote(namespace_id, safe='')}/values/"
+		self.client = httpx.AsyncClient(timeout=KV_TIMEOUT_SEC, headers={"Authorization": f"Bearer {token}", "Content-Type": "application/octet-stream"})
+
+	async def put(self, key: str, value: str) -> bool:
+		try:
+			(await self.client.put(self.base + quote(key, safe=""), content=value.encode())).raise_for_status()
+		except httpx.HTTPError as error:
+			# The local cache stays authoritative; a KV miss only sends the browser to POST /api/runs.
+			LOGGER.warning("Cloudflare KV write of %s failed: %s", key, error)
+			return False
+		return True
+
+	async def aclose(self) -> None:
+		await self.client.aclose()
+
+
+def kv_from_env(profile: Profile) -> KV | None:
+	values = [os.environ.get(name, "").strip() for name in KV_ENV]
+	missing = [name for name, value in zip(KV_ENV, values) if not value]
+	if not missing:
+		return KV(*values)
+	if profile == "prod":
+		raise RuntimeError(f"{', '.join(missing)} missing: the prod Coordinator refuses to start without Cloudflare KV")
+	LOGGER.warning("Cloudflare KV writes skipped in the dev profile: %s not set, results stay in the local cache only", ", ".join(missing))
+	return None
+
+
 class Cache:
-	def __init__(self, root: Path, clock: Callable[[], float] = time.time):
+	def __init__(self, root: Path, clock: Callable[[], float] = time.time, kv: KV | None = None):
 		self.root = root
 		self.clock = clock
+		self.kv = kv
 		root.mkdir(parents=True, exist_ok=True)
 
 	def path(self, key: str) -> Path:
@@ -36,7 +80,7 @@ class Cache:
 	def _write(self, key: str, value) -> None:
 		path = self.path(key)
 		temporary = path.with_name(f".{path.name}.{uuid4().hex}.tmp")
-		temporary.write_text(json.dumps(value, ensure_ascii=False))
+		temporary.write_text(encode(value))
 		os.replace(temporary, path)
 
 	def get_head(self, repo: RepoRef) -> str | None:
@@ -75,15 +119,20 @@ class Cache:
 				return analysis
 		return None
 
-	def put_analysis(self, analysis: Analysis, fills_audit: bool = False) -> bool:
+	async def put_analysis(self, analysis: Analysis, fills_audit: bool = False) -> bool:
 		repo, sha, lang = analysis.repo, analysis.repo.commitSha, analysis.lang
 		key = analysis_key(repo, sha, lang)
 		existing = self.get_analysis(repo, sha, lang)
 		if existing is not None and not (fills_audit and existing.audit is None and analysis.audit is not None):
 			return False
-		self._write(key, json.loads(analysis.json()))
+		value = json.loads(analysis.json())
+		self._write(key, value)
 		structure = f"structure:{repo_key(repo)}@{sha}"
 		if not self.path(structure).is_file():
 			self._write(structure, analysis.baseLang)
-		self._write(f"latest:{repo_key(repo)}:{lang}", key)
+		latest = f"latest:{repo_key(repo)}:{lang}"
+		self._write(latest, key)
+		# At most two KV writes per run (free tier: 1000 writes a day). The pointer only moves once its target is there.
+		if self.kv and await self.kv.put(key, encode(value)):
+			await self.kv.put(latest, key)
 		return True

@@ -1,3 +1,13 @@
 name = "repocrew"
 pages_build_output_dir = "dist"
 compatibility_date = "2026-12-13"
+
+# Local development (`wrangler pages dev`, ops/dev-up.sh): the dev bridge, and a KV that wrangler simulates under .wrangler/.
+# BRIDGE_SECRET is never written here: dev-up.sh passes a throwaway one per session, production uses a Pages encrypted variable.
+# Production BRIDGE_URL and the real KV namespace id go into [env.production] at gate G-B, before the first deploy.
+[vars]
+BRIDGE_URL = "http://127.0.0.1:8797"
+
+[[kv_namespaces]]
+binding = "REPOCREW_KV"
+id = "repocrew-local"

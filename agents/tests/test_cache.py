@@ -1,14 +1,20 @@
 import json
+import logging
+from urllib.parse import unquote
 
-from repocrew.cache import HEAD_TTL_SEC, Cache, analysis_key
+import httpx
+import pytest
+import respx
+
+from repocrew.cache import CF_API, HEAD_TTL_SEC, KV, Cache, analysis_key, kv_from_env
 from repocrew.models import RepoRef
 
 REPO = RepoRef(owner="pallets", name="flask")
 
 
-def test_keys_follow_the_prd_names_and_stay_inside_the_cache_dir(tmp_path, flask_en):
+async def test_keys_follow_the_prd_names_and_stay_inside_the_cache_dir(tmp_path, flask_en):
 	cache = Cache(tmp_path)
-	assert cache.put_analysis(flask_en)
+	assert await cache.put_analysis(flask_en)
 	sha = flask_en.repo.commitSha
 	names = sorted(path.name for path in tmp_path.iterdir())
 	assert names == sorted(
@@ -43,30 +49,94 @@ def test_head_expires_after_ten_minutes(tmp_path):
 	assert cache.get_head(REPO) is None
 
 
-def test_same_sha_analysis_is_written_once(tmp_path, flask_en):
+async def test_same_sha_analysis_is_written_once(tmp_path, flask_en):
 	cache = Cache(tmp_path)
-	assert cache.put_analysis(flask_en)
+	assert await cache.put_analysis(flask_en)
 	path = cache.path(analysis_key(REPO, flask_en.repo.commitSha, "en"))
 	before = (path.stat().st_mtime_ns, path.read_bytes())
-	assert not cache.put_analysis(flask_en.copy(update={"runId": "other"}))
+	assert not await cache.put_analysis(flask_en.copy(update={"runId": "other"}))
 	assert (path.stat().st_mtime_ns, path.read_bytes()) == before
 
 
-def test_only_a_retry_may_fill_a_missing_audit(tmp_path, flask_analysis):
+async def test_only_a_retry_may_fill_a_missing_audit(tmp_path, flask_analysis):
 	cache = Cache(tmp_path)
 	partial = flask_analysis("partial.en")
 	done = flask_analysis("en")
-	assert cache.put_analysis(partial)
-	assert not cache.put_analysis(done)
-	assert cache.put_analysis(done, fills_audit=True)
+	assert await cache.put_analysis(partial)
+	assert not await cache.put_analysis(done)
+	assert await cache.put_analysis(done, fills_audit=True)
 	assert cache.get_analysis(REPO, done.repo.commitSha, "en").status == "done"
-	assert not cache.put_analysis(partial, fills_audit=True)
+	assert not await cache.put_analysis(partial, fills_audit=True)
 
 
-def test_latest_points_at_the_newest_sha(tmp_path, flask_en):
+async def test_latest_points_at_the_newest_sha(tmp_path, flask_en):
 	cache = Cache(tmp_path)
-	cache.put_analysis(flask_en)
+	await cache.put_analysis(flask_en)
 	newer = flask_en.copy(update={"repo": flask_en.repo.copy(update={"commitSha": "b" * 40})})
-	cache.put_analysis(newer)
+	await cache.put_analysis(newer)
 	assert cache.get_latest(REPO, "en").repo.commitSha == "b" * 40
 	assert cache.get_any_latest(REPO, "ko").repo.commitSha == "b" * 40
+
+
+KV_VALUES = f"{CF_API}/accounts/acct/storage/kv/namespaces/ns/values/"
+
+
+def kv_key(request: httpx.Request) -> str:
+	return unquote(request.url.raw_path.decode().removeprefix("/client/v4/accounts/acct/storage/kv/namespaces/ns/values/"))
+
+
+@respx.mock
+async def test_kv_mirror_writes_the_analysis_then_the_latest_pointer(tmp_path, flask_en):
+	route = respx.put(url__startswith=KV_VALUES).mock(return_value=httpx.Response(200, json={"success": True}))
+	kv = KV("acct", "ns", "kv-token")
+	try:
+		cache = Cache(tmp_path, kv=kv)
+		assert await cache.put_analysis(flask_en)
+		assert not await cache.put_analysis(flask_en)
+	finally:
+		await kv.aclose()
+	key = analysis_key(REPO, flask_en.repo.commitSha, "en")
+	assert [kv_key(call.request) for call in route.calls] == [key, "latest:pallets/flask:en"]
+	first, second = (call.request for call in route.calls)
+	assert "%3A" in first.url.raw_path.decode() and "%2F" in first.url.raw_path.decode()
+	assert first.headers["authorization"] == "Bearer kv-token"
+	assert first.headers["content-type"] == "application/octet-stream"
+	assert json.loads(first.content) == json.loads(cache.path(key).read_text())
+	assert second.content.decode() == key
+
+
+@respx.mock
+async def test_a_failed_kv_write_keeps_the_local_cache_and_never_moves_the_pointer(tmp_path, flask_en, caplog):
+	route = respx.put(url__startswith=KV_VALUES).mock(return_value=httpx.Response(500))
+	kv = KV("acct", "ns", "kv-token")
+	try:
+		cache = Cache(tmp_path, kv=kv)
+		with caplog.at_level(logging.WARNING, logger="repocrew.cache"):
+			assert await cache.put_analysis(flask_en)
+	finally:
+		await kv.aclose()
+	assert route.call_count == 1
+	assert cache.get_latest(REPO, "en") == flask_en
+	assert "KV write" in caplog.text and "kv-token" not in caplog.text
+
+
+@pytest.mark.parametrize("missing", ["CF_KV_API_TOKEN", "CF_ACCOUNT_ID", "CF_KV_NAMESPACE_ID"])
+def test_prod_refuses_to_start_without_kv_settings(monkeypatch, missing):
+	for name in ("CF_ACCOUNT_ID", "CF_KV_NAMESPACE_ID", "CF_KV_API_TOKEN"):
+		monkeypatch.setenv(name, "set")
+	monkeypatch.delenv(missing)
+	with pytest.raises(RuntimeError, match=missing):
+		kv_from_env("prod")
+
+
+async def test_dev_without_a_kv_token_skips_kv_and_says_so(monkeypatch, caplog):
+	monkeypatch.setenv("CF_ACCOUNT_ID", "acct")
+	monkeypatch.setenv("CF_KV_NAMESPACE_ID", "ns")
+	monkeypatch.setenv("CF_KV_API_TOKEN", "")
+	with caplog.at_level(logging.WARNING, logger="repocrew.cache"):
+		assert kv_from_env("dev") is None
+	assert "CF_KV_API_TOKEN" in caplog.text and "skipped" in caplog.text
+	monkeypatch.setenv("CF_KV_API_TOKEN", "kv-token")
+	kv = kv_from_env("dev")
+	assert kv.base == KV_VALUES
+	await kv.aclose()

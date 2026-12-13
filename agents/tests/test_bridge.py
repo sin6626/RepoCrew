@@ -1,0 +1,137 @@
+import json
+import socket
+
+import httpx
+import pytest
+from aiohttp import test_utils
+
+from repocrew.bridge import MAX_BODY_BYTES, Bridge, bridge_secret, make_app
+from repocrew.cache import Cache
+from repocrew.coordinator import Orchestrator, RunRegistry, Service
+from repocrew.github import GitHub
+from repocrew.limits import Limits
+from repocrew.models import RunResponse
+
+SECRET = "test-bridge-secret"
+AUTH = {"X-Bridge-Secret": SECRET}
+ADDRESSES = {name: f"agent1q{name}" for name in ("coordinator", "scout", "architect", "auditor")}
+SHA = "49943b5a94413a530761350f04e896f76e8d620e"
+
+
+class Recorder:
+	def __init__(self):
+		self.clients: list[str] = []
+
+	async def request_run(self, request, client):
+		self.clients.append(client)
+		return RunResponse(runId="run_recorded")
+
+	def events(self, run_id, after):
+		return None
+
+
+@pytest.fixture
+async def service(tmp_path, flask_en):
+	cache = Cache(tmp_path / "cache")
+	await cache.put_analysis(flask_en)
+	github = GitHub(token=None)
+	yield Service(cache, github, Orchestrator(None), RunRegistry(ADDRESSES), Limits())
+	await github.aclose()
+
+
+async def client_for(service):
+	client = test_utils.TestClient(test_utils.TestServer(make_app(service, SECRET)))
+	await client.start_server()
+	return client
+
+
+@pytest.mark.parametrize("headers", [{}, {"X-Bridge-Secret": "wrong"}, {"X-Bridge-Secret": SECRET + "x"}])
+async def test_missing_or_wrong_secret_is_401_on_every_route(service, headers):
+	client = await client_for(service)
+	try:
+		assert (await client.post("/bridge/runs", json={"repo": "pallets/flask", "lang": "en"}, headers=headers)).status == 401
+		assert (await client.get("/bridge/runs/run_x/events", headers=headers)).status == 401
+	finally:
+		await client.close()
+
+
+async def test_body_over_256_kib_is_413(service):
+	client = await client_for(service)
+	try:
+		padding = "x" * MAX_BODY_BYTES
+		response = await client.post("/bridge/runs", data=json.dumps({"repo": "pallets/flask", "lang": "en", "pad": padding}), headers=AUTH)
+		assert response.status == 413
+	finally:
+		await client.close()
+
+
+async def test_runs_returns_the_prd_response_and_rejects_bad_bodies(service, flask_en):
+	client = await client_for(service)
+	try:
+		response = await client.post("/bridge/runs", json={"repo": "https://github.com/pallets/flask", "lang": "en", "sha": SHA}, headers=AUTH)
+		body = await response.json()
+		assert response.status == 200
+		assert set(body) == {"analysis", "runId", "stale", "error", "retryAfterSec"}
+		assert body["analysis"]["runId"] == flask_en.runId and body["runId"] is None
+		for bad in ("{not json", json.dumps({"repo": "pallets/flask"}), json.dumps({"repo": "pallets/flask", "lang": "fr"})):
+			rejected = await client.post("/bridge/runs", data=bad, headers=AUTH)
+			assert (rejected.status, (await rejected.json())["error"]) == (400, "invalid_input")
+		unknown = await client.post("/bridge/runs", json={"repo": "http://localhost/foo", "lang": "en"}, headers=AUTH)
+		assert (unknown.status, (await unknown.json())["error"]) == (200, "invalid_input")
+	finally:
+		await client.close()
+
+
+async def test_events_page_after_a_seq_and_report_done(service):
+	log = service.registry.create()
+	for stage, status in (("run", "started"), ("scout", "started"), ("scout", "done")):
+		log.emit(stage, status)
+	client = await client_for(service)
+	try:
+		first = await (await client.get(f"/bridge/runs/{log.run_id}/events", headers=AUTH)).json()
+		assert ([e["seq"] for e in first["events"]], first["done"]) == ([0, 1, 2], False)
+		log.emit("run", "done", runStatus="done")
+		rest = await (await client.get(f"/bridge/runs/{log.run_id}/events?after=1", headers=AUTH)).json()
+		assert ([e["seq"] for e in rest["events"]], rest["done"]) == ([2, 3], True)
+		empty = await (await client.get(f"/bridge/runs/{log.run_id}/events?after=3", headers=AUTH)).json()
+		assert empty == {"events": [], "done": True}
+		assert (await client.get(f"/bridge/runs/{log.run_id}/events?after=x", headers=AUTH)).status == 400
+		assert (await client.get("/bridge/runs/run_unknown/events", headers=AUTH)).status == 404
+	finally:
+		await client.close()
+
+
+async def test_limits_key_on_cf_connecting_ip_and_fall_back_to_the_peer():
+	recorder = Recorder()
+	client = await client_for(recorder)
+	try:
+		await client.post("/bridge/runs", json={"repo": "pallets/flask", "lang": "en"}, headers={**AUTH, "CF-Connecting-IP": "203.0.113.7"})
+		await client.post("/bridge/runs", json={"repo": "pallets/flask", "lang": "en"}, headers=AUTH)
+		assert recorder.clients == ["203.0.113.7", "127.0.0.1"]
+	finally:
+		await client.close()
+
+
+def test_missing_bridge_secret_refuses_to_start(monkeypatch):
+	monkeypatch.delenv("BRIDGE_SECRET", raising=False)
+	with pytest.raises(RuntimeError, match="BRIDGE_SECRET"):
+		bridge_secret()
+	monkeypatch.setenv("BRIDGE_SECRET", "  ")
+	with pytest.raises(RuntimeError, match="BRIDGE_SECRET"):
+		bridge_secret()
+
+
+async def test_bridge_serves_on_loopback_and_a_taken_port_fails_fast():
+	with socket.socket() as probe:
+		probe.bind(("127.0.0.1", 0))
+		port = probe.getsockname()[1]
+	bridge = Bridge(Recorder(), SECRET, port)
+	await bridge.start()
+	try:
+		with pytest.raises(OSError):
+			Bridge(Recorder(), SECRET, port)
+		async with httpx.AsyncClient() as http:
+			response = await http.post(f"http://127.0.0.1:{port}/bridge/runs", json={"repo": "pallets/flask", "lang": "en"}, headers=AUTH)
+		assert response.json()["runId"] == "run_recorded"
+	finally:
+		await bridge.stop()

@@ -18,7 +18,8 @@ from uagents_core.contrib.protocols.chat import (
 	chat_protocol_spec,
 )
 
-from repocrew.cache import Cache, repo_key
+from repocrew.bridge import Bridge, bridge_secret
+from repocrew.cache import Cache, kv_from_env, repo_key
 from repocrew.config import AGENTS_DIR, AgentName, Settings, load_settings, use_certifi_ca_bundle
 from repocrew.github import DEFAULT_RETRY_AFTER_SEC, GitHub, GithubError, Usage, check_repo
 from repocrew.limits import Limits
@@ -493,7 +494,7 @@ class Service:
 			self.limits.release_cold_start()
 		if result.analysis and write_cache:
 			self.cache.put_snapshot(result.snapshot)
-			self.cache.put_analysis(result.analysis)
+			await self.cache.put_analysis(result.analysis)
 		return result.analysis
 
 	async def _localize(self, log: RunLog, lang: Lang, base: Analysis | None, pending: Flight | None) -> Analysis | None:
@@ -505,13 +506,13 @@ class Service:
 				return None
 		analysis = await self.orchestrator.localize(log, base, lang)
 		if analysis:
-			self.cache.put_analysis(analysis)
+			await self.cache.put_analysis(analysis)
 		return analysis
 
 	async def _fill_audit(self, log: RunLog, cached: Analysis, snapshot: RepoSnapshot) -> Analysis | None:
 		analysis = await self.orchestrator.retry_auditor(log, cached, snapshot)
 		if analysis:
-			self.cache.put_analysis(analysis, fills_audit=True)
+			await self.cache.put_analysis(analysis, fills_audit=True)
 		return analysis
 
 
@@ -572,6 +573,23 @@ def build_agent(settings: Settings) -> Agent:
 		mark_inactive_on_shutdown=is_prod,
 	)
 	agent.include(chat_proto, publish_manifest=is_prod)
+
+	github = GitHub(github_token(settings))
+	cache = Cache(settings.cache_dir, kv=kv_from_env(settings.profile))
+	service = Service(cache, github, Orchestrator(specialist_request(settings)), RunRegistry(agent_addresses(settings)), Limits())
+	bridge = Bridge(service, bridge_secret(), settings.bridge_port)
+	# uAgents awaits an Almanac status update (1 s timeout, up to 10 retries) before any on_event("startup") handler,
+	# and the bridge sat dark behind it for tens of seconds. It starts the moment the agent's loop runs instead.
+	opened = asyncio.get_event_loop().create_task(bridge.start())
+
+	@agent.on_event("shutdown")
+	async def close_bridge(ctx: Context) -> None:
+		await opened
+		await bridge.stop()
+		await github.aclose()
+		if cache.kv:
+			await cache.kv.aclose()
+
 	return agent
 
 
@@ -628,7 +646,11 @@ def main() -> None:
 	if args.run:
 		raise SystemExit(asyncio.run(run_cli(args.run, args.lang, args.localize, args.force, args.out)))
 	use_fresh_event_loop()
-	build_agent(load_settings()).run()
+	try:
+		agent = build_agent(load_settings())
+	except (RuntimeError, OSError) as error:
+		raise SystemExit(f"coordinator refuses to start: {error}") from None
+	agent.run()
 
 
 if __name__ == "__main__":

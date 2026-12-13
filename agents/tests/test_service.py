@@ -5,7 +5,7 @@ import httpx
 import pytest
 import respx
 
-from repocrew.cache import Cache, analysis_key
+from repocrew.cache import CF_API, KV, Cache, analysis_key
 from repocrew.coordinator import Orchestrator, RunRegistry, Service, parse_repo
 from repocrew.github import GitHub
 from repocrew.limits import DAILY_LLM_CALLS, Limits
@@ -221,6 +221,31 @@ async def test_inflight_force_runs_never_share_a_flight_and_hit_the_force_window
 	specialists.gate.set()
 	await settle(service)
 	assert service.limits.active_cold_starts == 0 and not service.forced
+
+
+@respx.mock
+async def test_each_cached_run_writes_kv_exactly_twice_and_a_same_sha_force_never(world):
+	service, _ = world
+	respx.get(HEAD_URL).mock(return_value=head_ok())
+	writes = respx.put(url__startswith=f"{CF_API}/accounts/acct/storage/kv/namespaces/ns/values/").mock(return_value=httpx.Response(200))
+	service.cache.kv = KV("acct", "ns", "kv-token")
+
+	def written():
+		return [call.request.url.raw_path.decode().rsplit("/", 1)[1] for call in writes.calls]
+
+	try:
+		await service.request_run(run("en"), "1.1.1.1")
+		await settle(service)
+		assert written() == [f"analysis%3Apallets%2Fflask%40{SHA}%3Aen", "latest%3Apallets%2Fflask%3Aen"]
+		await service.request_run(run("zh", sha=SHA), "1.1.1.1")
+		await settle(service)
+		assert written()[2:] == [f"analysis%3Apallets%2Fflask%40{SHA}%3Azh", "latest%3Apallets%2Fflask%3Azh"]
+		for lang in ("en", "ko"):
+			await service.request_run(run(lang, sha=SHA, force=True), "1.1.1.1")
+		await settle(service)
+		assert writes.call_count == 4
+	finally:
+		await service.cache.kv.aclose()
 
 
 @respx.mock
