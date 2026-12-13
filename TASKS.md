@@ -52,7 +52,7 @@
 
 ## 写码队列
 
-- [ ] **M1** `[Main]` 脚手架、依赖锁定、桩 Coordinator、地址脚本与出网探针（原 T01 和 T02 的代码部分）
+- [x] **M1** `[Main]` 脚手架、依赖锁定、桩 Coordinator、地址脚本与出网探针（原 T01 和 T02 的代码部分）
 	- 范围：`agents/requirements.txt`、`agents/.env.example`、`agents/repocrew/__init__.py`、`config.py`、`lang.py`、`coordinator.py`（桩）、`agents/scripts/print_addresses.py`、`agents/tests/`、`agents/AGENTVERSE_README.md`；`web/package.json`、`web/pnpm-lock.yaml`、`web/tsconfig.json`、`web/vite.config.ts`、`web/wrangler.toml`、`web/index.html`、`web/src/main.tsx`、`web/src/App.tsx`（占位）、`web/src/lib/agents.ts`（生成）、`web/scripts/check-hex.sh`；`ops/check.sh`、`ops/run-agent.sh`、`ops/probe-egress.sh`；`.gitignore`、`AGENTS.md`；`.workflow/gates/g0-egress.md`。
 	- 内容：
 		- `agents/.venv` 用本机 Python 3.14.8 创建，按 `TechStack.md` 3.1 精确锁版本，`pip install --no-cache-dir`。`web/` 用 `pnpm` 装基础运行与检查栈（React、Vite、TypeScript、Tailwind、Vitest、Wrangler），视觉组件留给 U1。
