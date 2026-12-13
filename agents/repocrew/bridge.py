@@ -28,8 +28,10 @@ def bridge_secret() -> str:
 
 
 def client_key(request: web.Request) -> str:
-	# Behind Pages Functions the peer is always cloudflared, so the browser IP only survives in this header.
-	return request.headers.get("CF-Connecting-IP") or request.remote or "unknown"
+	# Behind Pages Functions the peer is always cloudflared, so the browser IP only survives in headers. Pages copies it
+	# into X-Client-IP because Cloudflare may rewrite CF-Connecting-IP on cross-zone subrequests to one fixed address.
+	# Only requests with the bridge secret get here, so neither header can come from a browser.
+	return request.headers.get("X-Client-IP") or request.headers.get("CF-Connecting-IP") or request.remote or "unknown"
 
 
 def reply(body: RunResponse | EventsResponse, status: int = 200) -> web.Response:

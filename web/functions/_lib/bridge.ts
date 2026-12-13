@@ -14,7 +14,12 @@ export function unavailable(): Response {
 export async function forward(env: Env, request: Request, path: string): Promise<Response> {
 	const headers = new Headers({ "X-Bridge-Secret": env.BRIDGE_SECRET ?? "", "Content-Type": "application/json" });
 	const clientIp = request.headers.get("CF-Connecting-IP");
-	if (clientIp) headers.set("CF-Connecting-IP", clientIp);
+	if (clientIp) {
+		headers.set("CF-Connecting-IP", clientIp);
+		// Cloudflare may rewrite CF-Connecting-IP on a cross-zone subrequest to one fixed address, which would put every
+		// visitor in the same rate-limit bucket. This header is ours, so it arrives as sent.
+		headers.set("X-Client-IP", clientIp);
+	}
 	try {
 		const response = await fetch(new URL(path, env.BRIDGE_URL), {
 			method: request.method,

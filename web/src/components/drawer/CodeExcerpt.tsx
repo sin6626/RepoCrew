@@ -13,7 +13,7 @@ function linesOf(content: string): string[] {
 }
 
 /**
- * An excerpt the Scout read, numbered from `startLine`, with every line the map or audit cites marked `data-cited`
+ * An excerpt the Scout read, numbered from `startLine`, with every line an Auditor finding cites marked `data-cited`
  * (6.3, Diffs-style: 2px Auditor rule and a faint ground, no box). It renders as plain text at once and gains colors
  * when its grammar arrives, with the same lines, so nothing reflows. Highlighting never depends on the theme: a theme
  * switch keeps these DOM nodes and only CSS changes.

@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 
 import httpx
 import pytest
@@ -242,3 +243,29 @@ async def test_broken_streams_on_both_endpoints_are_llm_unavailable(llm, make_re
 	with pytest.raises(LLMError) as raised:
 		await complete(llm)
 	assert (raised.value.code, raised.value.provider) == ("llm_unavailable", "fallback")
+
+
+@respx.mock
+async def test_switching_to_fallback_is_logged_without_keys_or_the_prompt(llm, caplog):
+	error = {"error": {"message": "Incorrect API key provided: key-a. Also seen: sk-live-abcdef123456", "type": "invalid_request_error"}}
+	respx.post(PRIMARY_URL).mock(return_value=httpx.Response(400, json=error))
+	respx.post(FALLBACK_URL).mock(return_value=sse('{"ok": true}'))
+	with caplog.at_level(logging.WARNING, logger="repocrew.llm"):
+		result = await llm.complete([{"role": "user", "content": "SECRET PROMPT TEXT"}], "Ok", SCHEMA, 50, parse_ok)
+	assert result.provider == "fallback"
+	(record,) = [r for r in caplog.records if r.name == "repocrew.llm"]
+	message = record.getMessage()
+	assert record.levelno == logging.WARNING
+	assert "asi-one model asi1-mini failed" in message and "400" in message and "switching to fallback model fast-model" in message
+	for secret in ("key-a", "key-b", "sk-live-abcdef123456", "SECRET PROMPT TEXT"):
+		assert secret not in message
+
+
+@respx.mock
+async def test_the_last_endpoint_failing_logs_no_switch(caplog):
+	only = LLM(PRIMARY, None, first_token_timeout=0.3)
+	respx.post(PRIMARY_URL).mock(return_value=httpx.Response(500))
+	with caplog.at_level(logging.WARNING, logger="repocrew.llm"), pytest.raises(LLMError):
+		await only.complete([{"role": "user", "content": "x"}], "Ok", SCHEMA, 50, parse_ok)
+	await only.aclose()
+	assert not [r for r in caplog.records if r.name == "repocrew.llm"]

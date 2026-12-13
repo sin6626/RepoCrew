@@ -357,6 +357,10 @@ class Service:
 		repo = parse_repo(request.repo)
 		if repo is None or (request.sha is not None and not SHA.fullmatch(request.sha)):
 			return RunResponse(error="invalid_input")
+		if request.sha is not None and not self._knows(repo, request.sha):
+			# PRD 5.4 and D5: a caller's sha only selects a commit this Coordinator already knows. An unknown one (an old
+			# commit, or a fork's commit, which GitHub serves under the upstream path) would otherwise move `latest:`.
+			return RunResponse(error="invalid_input")
 		if request.retry == "auditor":
 			return self._retry_auditor(repo, request.sha, request.lang) if request.sha else RunResponse(error="invalid_input")
 		sha = request.sha or (None if request.force else self.cache.get_head(repo))
@@ -403,6 +407,11 @@ class Service:
 		self.forced.add(task)
 		task.add_done_callback(self.forced.discard)
 		return RunResponse(runId=log.run_id)
+
+	def _knows(self, repo: RepoRef, sha: str) -> bool:
+		"""Cached structure, a structure run in flight, or the HEAD this Coordinator resolved itself (chat deep links)."""
+		key = (repo_key(repo), sha)
+		return self.cache.get_structure(repo, sha) is not None or self._structure_flight(key) is not None or self.cache.get_head(repo) == sha
 
 	def _structure_flight(self, key: tuple[str, str]) -> Flight | None:
 		return next((flight for (name, commit, _), flight in self.flights.items() if (name, commit) == key and flight.is_structure), None)

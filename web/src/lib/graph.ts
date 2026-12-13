@@ -38,7 +38,7 @@ export interface RepoGraph {
 	/** The node, the nodes one edge upstream and downstream, and the edges between them (V1-04 highlight). */
 	neighborhood: (nodeId: string) => Neighborhood;
 	excerptFor: (path: string) => Excerpt | null;
-	/** Every line any node, edge or finding cites in this file, ascending. */
+	/** Every line an Auditor finding cites in this file, ascending. The red citation style is Auditor-only (TechStack 6.2, 6.3). */
 	citedLines: (path: string) => number[];
 }
 
@@ -107,7 +107,7 @@ export function buildGraph({ map, audit = null, excerpts = [] }: GraphInput): Re
 			return excerpts.find((excerpt) => excerpt.path === path) ?? null;
 		},
 		citedLines(path) {
-			const refs = [...map.nodes.flatMap((node) => node.files), ...map.edges.flatMap((edge) => edge.evidence), ...(audit?.findings.flatMap((finding) => finding.evidence) ?? [])];
+			const refs = audit?.findings.flatMap((finding) => finding.evidence) ?? [];
 			const lines = new Set<number>();
 			for (const ref of refs) {
 				if (ref.path !== path) continue;

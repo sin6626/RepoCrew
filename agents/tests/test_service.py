@@ -25,6 +25,12 @@ def run(lang="en", **fields):
 	return RunRequest(repo="https://github.com/pallets/flask", lang=lang, **fields)
 
 
+def known(service, sha=SHA):
+	"""B1: a caller's sha only selects a commit the Coordinator resolved itself, as request_run and the chat path do."""
+	service.cache.put_head(REPO, sha)
+	return sha
+
+
 def head_ok(sha=SHA):
 	return httpx.Response(200, json={"sha": sha}, headers={"x-ratelimit-remaining": "4000"})
 
@@ -80,7 +86,7 @@ async def test_requests_with_a_sha_never_call_github(world):
 	service, specialists = world
 	with respx.mock(assert_all_called=False) as router:
 		github = router.route(host="api.github.com").mock(return_value=httpx.Response(500))
-		started = await service.request_run(run(sha=SHA), "1.1.1.1")
+		started = await service.request_run(run(sha=known(service)), "1.1.1.1")
 		await settle(service)
 		ja = await service.request_run(run("ja", sha=SHA), "1.1.1.1")
 		await settle(service)
@@ -127,7 +133,7 @@ async def test_force_on_the_same_sha_reruns_but_never_rewrites_the_cache(world):
 @respx.mock
 async def test_force_in_a_new_language_on_a_known_sha_only_reaches_the_event_log(world):
 	service, _ = world
-	await service.request_run(run(sha=SHA), "1.1.1.1")
+	await service.request_run(run(sha=known(service)), "1.1.1.1")
 	await settle(service)
 	latest_en = service.cache.get_latest(REPO, "en")
 	forced = await service.request_run(run("ko", sha=SHA, force=True), "1.1.1.1")
@@ -136,7 +142,7 @@ async def test_force_in_a_new_language_on_a_known_sha_only_reaches_the_event_log
 	assert service.cache.get_analysis(REPO, SHA, "ko") is None
 	assert service.cache.get_latest(REPO, "ko") is None
 	assert service.cache.get_latest(REPO, "en") == latest_en
-	new_commit = f"{9:040x}"
+	new_commit = known(service, f"{9:040x}")
 	fresh = await service.request_run(run("ko", sha=new_commit, force=True), "1.1.1.1")
 	await settle(service)
 	assert service.cache.get_analysis(REPO, new_commit, "ko").runId == fresh.runId
@@ -146,7 +152,7 @@ async def test_force_in_a_new_language_on_a_known_sha_only_reaches_the_event_log
 async def test_inflight_force_runs_never_share_a_flight_and_hit_the_force_window(world):
 	service, specialists = world
 	specialists.gate = asyncio.Event()
-	forced = [await service.request_run(run(sha=SHA, force=True), "1.1.1.1") for _ in range(4)]
+	forced = [await service.request_run(run(sha=known(service), force=True), "1.1.1.1") for _ in range(4)]
 	assert len({r.runId for r in forced[:3]}) == 3 and not service.flights
 	assert forced[3].error == "client_rate_limited" and forced[3].retryAfterSec > 0
 	assert service.limits.active_cold_starts == 3
@@ -238,19 +244,19 @@ async def test_sixth_cold_start_from_one_client_is_rate_limited(world):
 	shas = [f"{i:040x}" for i in range(1, 7)]
 	responses = []
 	for sha in shas:
-		responses.append(await service.request_run(run(sha=sha), "9.9.9.9"))
+		responses.append(await service.request_run(run(sha=known(service, sha)), "9.9.9.9"))
 		await settle(service)
 	assert all(r.runId for r in responses[:5])
 	assert responses[5].error == "client_rate_limited" and responses[5].retryAfterSec > 0
-	assert (await service.request_run(run(sha=f"{7:040x}"), "8.8.8.8")).runId
+	assert (await service.request_run(run(sha=known(service, f"{7:040x}")), "8.8.8.8")).runId
 
 
 async def test_fifth_concurrent_cold_start_is_rejected_and_slots_come_back(world):
 	service, specialists = world
 	specialists.gate = asyncio.Event()
-	started = [await service.request_run(run(sha=f"{i:040x}"), f"10.0.0.{i}") for i in range(1, 5)]
+	started = [await service.request_run(run(sha=known(service, f"{i:040x}")), f"10.0.0.{i}") for i in range(1, 5)]
 	assert all(r.runId for r in started)
-	fifth = await service.request_run(run(sha=f"{5:040x}"), "10.0.0.5")
+	fifth = await service.request_run(run(sha=known(service, f"{5:040x}")), "10.0.0.5")
 	assert fifth.error == "client_rate_limited" and fifth.retryAfterSec > 0
 	assert service.limits.active_cold_starts == 4
 	specialists.gate.set()
@@ -261,11 +267,11 @@ async def test_fifth_concurrent_cold_start_is_rejected_and_slots_come_back(world
 async def test_slots_are_returned_after_timeouts_and_crashes(world):
 	service, specialists = world
 	specialists.hang = {"scout"}
-	timed_out = await service.request_run(run(sha=f"{1:040x}"), "1.1.1.1")
+	timed_out = await service.request_run(run(sha=known(service, f"{1:040x}")), "1.1.1.1")
 	await settle(service)
 	assert service.events(timed_out.runId, -1).events[-1].error == "agent_timeout"
 	specialists.hang, specialists.explode = set(), True
-	crashed = await service.request_run(run(sha=f"{2:040x}"), "1.1.1.1")
+	crashed = await service.request_run(run(sha=known(service, f"{2:040x}")), "1.1.1.1")
 	await settle(service)
 	assert service.events(crashed.runId, -1).events[-1].runStatus == "failed"
 	assert service.limits.active_cold_starts == 0
@@ -274,15 +280,60 @@ async def test_slots_are_returned_after_timeouts_and_crashes(world):
 
 async def test_daily_llm_budget_stops_new_runs_but_serves_the_cache(world):
 	service, _ = world
-	await service.request_run(run(sha=SHA), "1.1.1.1")
+	await service.request_run(run(sha=known(service)), "1.1.1.1")
 	await settle(service)
 	service.limits.llm.spend(DAILY_LLM_CALLS - service.limits.llm.spent)
-	cold = await service.request_run(run(sha=f"{1:040x}"), "1.1.1.1")
+	cold = await service.request_run(run(sha=known(service, f"{1:040x}")), "1.1.1.1")
 	localize = await service.request_run(run("ja", sha=SHA), "1.1.1.1")
 	cached = await service.request_run(run(sha=SHA), "1.1.1.1")
 	assert cold.error == localize.error == "client_rate_limited"
 	assert cold.retryAfterSec > 0 and localize.retryAfterSec > 0
 	assert cached.analysis is not None
+
+
+@pytest.mark.parametrize("force", [False, True])
+async def test_a_visitor_sha_the_coordinator_does_not_know_moves_nothing(world, force):
+	service, specialists = world
+	with respx.mock(assert_all_called=False) as router:
+		head = router.get(HEAD_URL).mock(return_value=head_ok())
+		await service.request_run(run(), "1.1.1.1")
+		await settle(service)
+		latest = service.cache.get_latest(REPO, "en")
+		calls = dict(specialists.calls)
+		github = router.route(host="api.github.com").mock(return_value=httpx.Response(500))
+		kv = router.put(url__startswith=f"{CF_API}/").mock(return_value=httpx.Response(200))
+		service.cache.kv = KV("acct", "ns", "kv-token")
+		try:
+			for lang in ("en", "zh", "ja", "ko", "en", "zh"):
+				refused = await service.request_run(run(lang, sha="deadbeef" * 5, force=force or None), "6.6.6.6")
+				assert (refused.error, refused.runId, refused.analysis) == ("invalid_input", None, None)
+			await settle(service)
+		finally:
+			await service.cache.kv.aclose()
+		assert specialists.calls == calls
+		assert head.call_count == 1 and github.call_count == 0 and kv.call_count == 0
+		assert service.cache.get_latest(REPO, "en") == latest and latest.repo.commitSha == SHA
+		assert service.cache.get_analysis(REPO, "deadbeef" * 5, "en") is None
+		# Refusals spend no quota: the same client still gets a full window of real runs (3 reruns or 5 cold starts).
+		for i in range(1, 4 if force else 6):
+			assert (await service.request_run(run(sha=known(service, f"{i:040x}"), force=force or None), "6.6.6.6")).runId
+			await settle(service)
+
+
+async def test_known_shas_still_pass_the_guard(world):
+	service, _ = world
+	with respx.mock(assert_all_called=False) as router:
+		github = router.route(host="api.github.com").mock(return_value=httpx.Response(500))
+		head = known(service)
+		inflight = await service.request_run(run(sha=head), "1.1.1.1")
+		service.cache.put_head(REPO, f"{8:040x}")
+		attached = await service.request_run(run("zh", sha=SHA), "2.2.2.2")
+		assert inflight.runId and attached.runId, "a sha with a structure run in flight is known"
+		await settle(service)
+		cached = await service.request_run(run("ja", sha=SHA), "3.3.3.3")
+		assert cached.runId or cached.analysis, "a sha with a cached structure is known"
+		await settle(service)
+		assert github.call_count == 0
 
 
 async def test_unknown_run_has_no_events(world):

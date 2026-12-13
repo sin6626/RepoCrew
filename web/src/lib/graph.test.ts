@@ -39,6 +39,23 @@ describe("buildGraph", () => {
 		expect(total("highlights") + total("risks")).toBeGreaterThan(0);
 	});
 
+	it("cites only the lines Auditor findings point at, never lines the map alone names (BUG-07)", () => {
+		const analysis = flask("en");
+		const nodeOnly = analysis.map.nodes.flatMap((node) => node.files).find((ref) => ref.startLine != null && !analysis.audit!.findings.some((finding) => finding.evidence.some((evidence) => evidence.path === ref.path)))!;
+		expect(nodeOnly).toBeDefined();
+		expect(buildGraph(analysis).citedLines(nodeOnly.path)).toEqual([]);
+		expect(buildGraph({ map: analysis.map }).nodes.length).toBeGreaterThan(0);
+		for (const ref of analysis.map.nodes.flatMap((node) => node.files)) expect(buildGraph({ map: analysis.map, excerpts: analysis.excerpts }).citedLines(ref.path)).toEqual([]);
+
+		const finding = analysis.audit!.findings.find((candidate) => candidate.evidence.some((ref) => ref.startLine != null))!;
+		const path = finding.evidence.find((ref) => ref.startLine != null)!.path;
+		const expected = new Set<number>();
+		for (const ref of finding.evidence.filter((candidate) => candidate.path === path && candidate.startLine != null)) {
+			for (let line = ref.startLine!; line <= (ref.endLine ?? ref.startLine!); line += 1) expected.add(line);
+		}
+		expect(buildGraph({ map: analysis.map, audit: { headline: "", findings: [finding] } }).citedLines(path)).toEqual([...expected].sort((a, b) => a - b));
+	});
+
 	it("derives the neighborhood, the excerpt and the cited lines", () => {
 		const analysis = flask("en");
 		const graph = buildGraph(analysis);
@@ -55,7 +72,7 @@ describe("buildGraph", () => {
 		expect(graph.excerptFor(excerpt.path)).toEqual(excerpt);
 		expect(graph.excerptFor("not/read.py")).toBeNull();
 
-		const cited = [...analysis.map.nodes.flatMap((node) => node.files), ...analysis.map.edges.flatMap((edge) => edge.evidence), ...analysis.audit!.findings.flatMap((finding) => finding.evidence)].find((ref) => ref.startLine != null && ref.endLine != null)!;
+		const cited = analysis.audit!.findings.flatMap((finding) => finding.evidence).find((ref) => ref.startLine != null && ref.endLine != null)!;
 		const lines = graph.citedLines(cited.path);
 		expect(lines).toContain(cited.startLine);
 		expect(lines).toContain(cited.endLine);

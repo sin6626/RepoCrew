@@ -2,7 +2,9 @@ import asyncio
 import contextlib
 import copy
 import json
+import logging
 import os
+import re
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -15,6 +17,10 @@ from pydantic.v1 import ValidationError
 
 from repocrew.models import Contract, ErrorCode, Provider
 from repocrew.validate import InvalidOutput
+
+LOGGER = logging.getLogger("repocrew.llm")
+# Provider error bodies sometimes echo part of the key, e.g. "Incorrect API key provided: sk-...abcd".
+_KEY_LIKE = re.compile(r"\b(?:sk|key|gsk|csk)[-_][A-Za-z0-9*._-]{4,}")
 
 Parsed = TypeVar("Parsed")
 
@@ -103,19 +109,32 @@ class LLM:
 				text = await self._stream(endpoint, messages, schema_name, schema, max_tokens)
 			except _Unavailable as error:
 				code, reason = "llm_unavailable", str(error)
+				self._log_switch(endpoint, code, reason)
 				continue
 			try:
 				value = parse(text)
 			except InvalidOutput as error:
 				code, reason = "llm_invalid_output", str(error)
 				if error.retryable:
+					self._log_switch(endpoint, code, reason)
 					continue
 				break
 			except (json.JSONDecodeError, ValidationError) as error:
 				code, reason = "llm_invalid_output", f"{type(error).__name__}: {str(error)[:200]}"
+				self._log_switch(endpoint, code, reason)
 				continue
 			return Completion(value, endpoint.provider, endpoint.model, _elapsed_ms(started))
 		raise LLMError(code, endpoint.provider, endpoint.model, _elapsed_ms(started), reason)
+
+	def _log_switch(self, failed: Endpoint, code: ErrorCode, reason: str) -> None:
+		"""A silent switch would hide a broken primary behind a healthy Fallback (every StageRecord just says "fallback")."""
+		following = self.endpoints[self.endpoints.index(failed) + 1 :]
+		if not following:
+			return
+		for endpoint in self.endpoints:
+			reason = reason.replace(endpoint.api_key, "[redacted]")
+		reason = _KEY_LIKE.sub("[redacted]", reason)
+		LOGGER.warning("%s model %s failed (%s: %s); switching to %s model %s", failed.provider, failed.model, code, reason, following[0].provider, following[0].model)
 
 	async def _stream(self, endpoint: Endpoint, messages: list[dict], schema_name: str, schema: dict, max_tokens: int) -> str:
 		client = self.clients[endpoint.provider]

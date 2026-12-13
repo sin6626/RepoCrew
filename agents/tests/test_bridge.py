@@ -17,6 +17,8 @@ SECRET = "test-bridge-secret"
 AUTH = {"X-Bridge-Secret": SECRET}
 ADDRESSES = {name: f"agent1q{name}" for name in ("coordinator", "scout", "architect", "auditor")}
 SHA = "49943b5a94413a530761350f04e896f76e8d620e"
+# What Cloudflare writes into CF-Connecting-IP on a cross-zone Worker subrequest.
+WORKER_IP = "2a06:98c0:3600::103"
 
 
 class Recorder:
@@ -122,7 +124,38 @@ async def test_limits_key_on_cf_connecting_ip_and_fall_back_to_the_peer():
 	try:
 		await client.post("/bridge/runs", json={"repo": "pallets/flask", "lang": "en"}, headers={**AUTH, "CF-Connecting-IP": "203.0.113.7"})
 		await client.post("/bridge/runs", json={"repo": "pallets/flask", "lang": "en"}, headers=AUTH)
-		assert recorder.clients == ["203.0.113.7", "127.0.0.1"]
+		await client.post("/bridge/runs", json={"repo": "pallets/flask", "lang": "en"}, headers={**AUTH, "CF-Connecting-IP": WORKER_IP, "X-Client-IP": "198.51.100.4"})
+		assert recorder.clients == ["203.0.113.7", "127.0.0.1", "198.51.100.4"]
+	finally:
+		await client.close()
+
+
+class ColdStartGate:
+	"""Admits like the real Service: one cold-start slot per request, keyed by the bridge's client key."""
+
+	def __init__(self):
+		self.limits = Limits()
+
+	async def request_run(self, request, client):
+		if retry_after := self.limits.admit_cold_start(client, False, 2):
+			return RunResponse(error="client_rate_limited", retryAfterSec=retry_after)
+		self.limits.release_cold_start()
+		return RunResponse(runId="run_ok")
+
+	def events(self, run_id, after):
+		return None
+
+
+async def test_a_rewritten_cf_connecting_ip_still_gives_each_visitor_their_own_bucket():
+	client = await client_for(ColdStartGate())
+	try:
+
+		async def cold_start(visitor):
+			response = await client.post("/bridge/runs", json={"repo": "pallets/flask", "lang": "en"}, headers={**AUTH, "CF-Connecting-IP": WORKER_IP, "X-Client-IP": visitor})
+			return (await response.json())["runId"] is not None
+
+		assert [await cold_start("198.51.100.4") for _ in range(6)] == [True] * 5 + [False]
+		assert await cold_start("203.0.113.9"), "another visitor behind the same rewritten CF-Connecting-IP is not limited"
 	finally:
 		await client.close()
 
