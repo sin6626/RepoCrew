@@ -1,6 +1,7 @@
 import argparse
 import asyncio
 import json
+import re
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -16,8 +17,10 @@ from uagents_core.contrib.protocols.chat import (
 	chat_protocol_spec,
 )
 
+from repocrew.cache import Cache, repo_key
 from repocrew.config import AGENTS_DIR, AgentName, Settings, load_settings, use_certifi_ca_bundle
-from repocrew.github import GitHub, GithubError, Usage
+from repocrew.github import DEFAULT_RETRY_AFTER_SEC, GitHub, GithubError, Usage, check_repo
+from repocrew.limits import Limits
 from repocrew.lang import NATIVE_NAMES, detect_chat_lang, stage_line, usage_text
 from repocrew.models import (
 	Analysis,
@@ -28,12 +31,15 @@ from repocrew.models import (
 	AuditRequest,
 	AuditResponse,
 	ErrorCode,
+	EventsResponse,
 	Excerpt,
 	Lang,
 	LocalizeRequest,
 	LocalizeResponse,
 	RepoRef,
 	RepoSnapshot,
+	RunRequest,
+	RunResponse,
 	ScoutRequest,
 	ScoutResponse,
 	ScoutSummary,
@@ -48,6 +54,11 @@ from repocrew.validate import InvalidOutput, backfill_node_ids, cited_paths, loc
 STAGE_TIMEOUT_SEC: dict[StageName, float] = {"scout": 10.0, "architect": 12.0, "auditor": 10.0}
 EVENT_RETENTION_SEC = 600.0
 AGENT_TITLES = {"scout": "Scout", "architect": "Architect", "auditor": "Auditor"}
+COLD_START_LLM_CALLS = 2
+SHA = re.compile(r"[0-9a-f]{40}")
+REPO_INPUT = re.compile(
+	r"(?:https?://)?(?:www\.)?(?:github\.com/)?(?P<owner>[A-Za-z0-9][A-Za-z0-9-]{0,38})/(?P<name>[A-Za-z0-9._-]{1,100}?)(?:\.git)?(?:/tree/\S+)?/?"
+)
 
 Request = Callable[[StageName, Model, type[Model]], Awaitable[Model]]
 
@@ -144,6 +155,12 @@ class RunRegistry:
 
 
 @dataclass(frozen=True)
+class ColdStart:
+	analysis: Analysis | None
+	snapshot: RepoSnapshot | None
+
+
+@dataclass(frozen=True)
 class StageOutcome:
 	stage: StageName
 	response: Model | None
@@ -178,7 +195,7 @@ class Orchestrator:
 	def _finish_failed(self, log: RunLog, code: ErrorCode) -> None:
 		log.emit("run", "failed", runStatus="failed", error=code)
 
-	async def cold_start(self, log: RunLog, repo: RepoRef, sha: str, lang: Lang) -> Analysis | None:
+	async def cold_start(self, log: RunLog, repo: RepoRef, sha: str, lang: Lang) -> ColdStart:
 		log.emit("run", "started")
 		log.emit("scout", "started", line=stage_line("scout_started", lang, repo=f"{repo.owner}/{repo.name}", sha=sha[:7]))
 		outcome = await self._call("scout", ScoutRequest(runId=log.run_id, repo=repo, sha=sha, lang=lang), ScoutResponse)
@@ -187,7 +204,7 @@ class Orchestrator:
 			code = "agent_timeout" if response is None else response.error or "github_unavailable"
 			self._fail_stage(log, outcome, code, lang)
 			self._finish_failed(log, code)
-			return None
+			return ColdStart(None, None)
 		snapshot = response.snapshot
 		summary = ScoutSummary(repo=snapshot.repo, languages=snapshot.languages, coverage=snapshot.coverage, fetchedAt=snapshot.fetchedAt)
 		log.emit("scout", "done", line=response.lines[0] if response.lines else None, result=summary)
@@ -211,7 +228,7 @@ class Orchestrator:
 
 		if map_ is None:
 			self._finish_failed(log, map_error or "agent_timeout")
-			return None
+			return ColdStart(None, snapshot)
 		final_audit = backfill_node_ids(audit, map_) if audit else None
 		analysis = Analysis(
 			runId=log.run_id,
@@ -227,7 +244,7 @@ class Orchestrator:
 			createdAt=now_iso(),
 		)
 		log.emit("run", "done", runStatus=analysis.status, analysis=analysis)
-		return analysis
+		return ColdStart(analysis, snapshot)
 
 	def _take_map(self, log: RunLog, outcome: StageOutcome, snapshot: RepoSnapshot, lang: Lang):
 		response = outcome.response
@@ -257,7 +274,8 @@ class Orchestrator:
 		return audit, _record(log, outcome, "done", model=response.model, provider=response.provider)
 
 	async def localize(self, log: RunLog, source: Analysis, lang: Lang) -> Analysis | None:
-		log.emit("run", "started")
+		if not log.events:
+			log.emit("run", "started")
 		log.emit("scout", "skipped")
 		records = {"scout": StageRecord(stage="scout", agentAddress=log.addresses["scout"], status="skipped", startedAt=now_iso(), durationMs=0)}
 		targets: dict[StageName, ArchitectureMap | AuditReport] = {"architect": source.map}
@@ -313,6 +331,162 @@ class Orchestrator:
 		return analysis
 
 
+	async def retry_auditor(self, log: RunLog, cached: Analysis, snapshot: RepoSnapshot) -> Analysis | None:
+		lang = cached.lang
+		log.emit("run", "started")
+		log.emit("auditor", "started", line=stage_line("auditor_started", lang))
+		outcome = await self._call("auditor", AuditRequest(runId=log.run_id, snapshot=snapshot, lang=lang), AuditResponse)
+		audit, record = self._take_audit(log, outcome, snapshot, lang)
+		if audit is None:
+			self._finish_failed(log, record.error or "agent_timeout")
+			return None
+		final_audit = backfill_node_ids(audit, cached.map)
+		analysis = cached.copy(
+			update={
+				"runId": log.run_id,
+				"status": "done",
+				"audit": final_audit,
+				"excerpts": unique_excerpts([*cached.excerpts, *cited_excerpts(snapshot, cached.map, final_audit)]),
+				"stages": [*(stage for stage in cached.stages if stage.stage != "auditor"), record],
+				"createdAt": now_iso(),
+			}
+		)
+		log.emit("run", "done", runStatus="done", analysis=analysis)
+		return analysis
+
+
+def parse_repo(text: str) -> RepoRef | None:
+	match = REPO_INPUT.fullmatch(text.strip())
+	if match is None:
+		return None
+	repo = RepoRef(owner=match["owner"].lower(), name=match["name"].lower())
+	try:
+		check_repo(repo)
+	except GithubError:
+		return None
+	return repo
+
+
+@dataclass
+class Flight:
+	log: RunLog
+	task: asyncio.Task
+
+
+class Service:
+	def __init__(self, cache: Cache, github: GitHub, orchestrator: Orchestrator, registry: RunRegistry, limits: Limits):
+		self.cache = cache
+		self.github = github
+		self.orchestrator = orchestrator
+		self.registry = registry
+		self.limits = limits
+		self.flights: dict[tuple[str, str, Lang], Flight] = {}
+
+	def events(self, run_id: str, after: int) -> EventsResponse | None:
+		log = self.registry.get(run_id)
+		return None if log is None else EventsResponse(events=log.after(after), done=log.done)
+
+	async def request_run(self, request: RunRequest, client: str) -> RunResponse:
+		repo = parse_repo(request.repo)
+		if repo is None or (request.sha is not None and not SHA.fullmatch(request.sha)):
+			return RunResponse(error="invalid_input")
+		if request.retry == "auditor":
+			return self._retry_auditor(repo, request.sha, request.lang) if request.sha else RunResponse(error="invalid_input")
+		sha = request.sha or (None if request.force else self.cache.get_head(repo))
+		if sha is None:
+			try:
+				sha = await self.github.resolve_head(repo, Usage())
+			except GithubError as error:
+				return self._github_failure(repo, request.lang, error)
+			self.cache.put_head(repo, sha)
+		return self._serve(repo, sha, request.lang, client, bool(request.force))
+
+	def _github_failure(self, repo: RepoRef, lang: Lang, error: GithubError) -> RunResponse:
+		if error.code in ("github_rate_limited", "github_unavailable") and (stale := self.cache.get_any_latest(repo, lang)):
+			return RunResponse(analysis=stale, stale=True)
+		if error.code == "github_rate_limited":
+			return RunResponse(error=error.code, retryAfterSec=error.retry_after_sec or DEFAULT_RETRY_AFTER_SEC)
+		return RunResponse(error=error.code)
+
+	def _serve(self, repo: RepoRef, sha: str, lang: Lang, client: str, force: bool) -> RunResponse:
+		key = (repo_key(repo), sha)
+		if not force and (cached := self.cache.get_analysis(repo, sha, lang)):
+			return RunResponse(analysis=cached)
+		if flight := self.flights.get((*key, lang)):
+			return RunResponse(runId=flight.log.run_id)
+		if not force:
+			base = self._base(repo, sha)
+			pending = next((flight for (name, commit, _), flight in self.flights.items() if (name, commit) == key), None)
+			if base or pending:
+				if retry_after := self.limits.admit_llm_work(COLD_START_LLM_CALLS):
+					return RunResponse(error="client_rate_limited", retryAfterSec=retry_after)
+				return self._launch(key, lang, lambda log: self._localize(log, lang, base, pending))
+		if retry_after := self.limits.admit_cold_start(client, force, COLD_START_LLM_CALLS):
+			return RunResponse(error="client_rate_limited", retryAfterSec=retry_after)
+		return self._launch(key, lang, lambda log: self._cold_start(log, repo, sha, lang))
+
+	def _base(self, repo: RepoRef, sha: str) -> Analysis | None:
+		base_lang = self.cache.get_structure(repo, sha)
+		return self.cache.get_analysis(repo, sha, base_lang) if base_lang else None
+
+	def _retry_auditor(self, repo: RepoRef, sha: str, lang: Lang) -> RunResponse:
+		key = (repo_key(repo), sha)
+		if flight := self.flights.get((*key, lang)):
+			return RunResponse(runId=flight.log.run_id)
+		cached = self.cache.get_analysis(repo, sha, lang)
+		snapshot = self.cache.get_snapshot(repo, sha)
+		if cached is None or cached.status != "partial" or snapshot is None:
+			return RunResponse(error="invalid_input")
+		if retry_after := self.limits.admit_llm_work(1):
+			return RunResponse(error="client_rate_limited", retryAfterSec=retry_after)
+		return self._launch(key, lang, lambda log: self._fill_audit(log, cached, snapshot))
+
+	def _launch(self, key: tuple[str, str], lang: Lang, job: Callable[[RunLog], Awaitable[Analysis | None]]) -> RunResponse:
+		log = self.registry.create()
+		flight_key = (*key, lang)
+
+		async def guarded() -> Analysis | None:
+			try:
+				return await job(log)
+			except Exception:
+				if not log.done:
+					log.emit("run", "failed", runStatus="failed", error="agent_timeout")
+				raise
+			finally:
+				self.flights.pop(flight_key, None)
+
+		self.flights[flight_key] = Flight(log, asyncio.get_running_loop().create_task(guarded()))
+		return RunResponse(runId=log.run_id)
+
+	async def _cold_start(self, log: RunLog, repo: RepoRef, sha: str, lang: Lang) -> Analysis | None:
+		try:
+			result = await self.orchestrator.cold_start(log, repo, sha, lang)
+		finally:
+			self.limits.release_cold_start()
+		if result.analysis:
+			self.cache.put_snapshot(result.snapshot)
+			self.cache.put_analysis(result.analysis)
+		return result.analysis
+
+	async def _localize(self, log: RunLog, lang: Lang, base: Analysis | None, pending: Flight | None) -> Analysis | None:
+		if base is None:
+			log.emit("run", "started")
+			base = await pending.task
+			if base is None:
+				log.emit("run", "failed", runStatus="failed", error=pending.log.events[-1].error or "agent_timeout")
+				return None
+		analysis = await self.orchestrator.localize(log, base, lang)
+		if analysis:
+			self.cache.put_analysis(analysis)
+		return analysis
+
+	async def _fill_audit(self, log: RunLog, cached: Analysis, snapshot: RepoSnapshot) -> Analysis | None:
+		analysis = await self.orchestrator.retry_auditor(log, cached, snapshot)
+		if analysis:
+			self.cache.put_analysis(analysis, fills_audit=True)
+		return analysis
+
+
 def _record(log: RunLog, outcome: StageOutcome, status: str, **fields) -> StageRecord:
 	return StageRecord(
 		stage=outcome.stage,
@@ -330,13 +504,16 @@ def _localized_line(stage: StageName, value: ArchitectureMap | AuditReport, lang
 	return stage_line("auditor_localize_done", lang, findings=len(value.findings))
 
 
+def unique_excerpts(excerpts: list[Excerpt]) -> list[Excerpt]:
+	unique: dict[str, Excerpt] = {}
+	for excerpt in excerpts:
+		unique.setdefault(excerpt.path, excerpt)
+	return list(unique.values())
+
+
 def cited_excerpts(snapshot: RepoSnapshot, map_: ArchitectureMap, audit: AuditReport | None) -> list[Excerpt]:
 	paths = cited_paths(map_, audit)
-	unique: dict[str, Excerpt] = {}
-	for excerpt in snapshot.excerpts:
-		if excerpt.path in paths:
-			unique.setdefault(excerpt.path, excerpt)
-	return list(unique.values())
+	return unique_excerpts([excerpt for excerpt in snapshot.excerpts if excerpt.path in paths])
 
 
 def specialist_request(settings: Settings) -> Request:
@@ -363,6 +540,8 @@ def build_agent(settings: Settings) -> Agent:
 		publish_agent_details=is_prod,
 		enable_agent_inspector=is_prod,
 		report_events=is_prod,
+		handle_messages_concurrently=True,
+		mark_inactive_on_shutdown=is_prod,
 	)
 	agent.include(chat_proto, publish_manifest=is_prod)
 	return agent
@@ -381,45 +560,45 @@ def describe_event(event: StageEvent) -> str:
 	return "  ".join(parts)
 
 
-async def run_cli(repo_arg: str, lang: Lang, localize_to: Lang | None, out: Path | None) -> int:
+async def run_cli(repo_arg: str, lang: Lang, localize_to: Lang | None, force: bool, out: Path | None) -> int:
 	settings = load_settings()
-	registry = RunRegistry(agent_addresses(settings))
-	orchestrator = Orchestrator(specialist_request(settings))
-	owner, _, name = repo_arg.partition("/")
-	repo = RepoRef(owner=owner.lower(), name=name.lower())
 	github = GitHub(github_token(settings))
+	service = Service(Cache(settings.cache_dir), github, Orchestrator(specialist_request(settings)), RunRegistry(agent_addresses(settings)), Limits())
+	responses = []
 	try:
-		sha = await github.resolve_head(repo, Usage())
-	except GithubError as error:
-		print(json.dumps({"error": error.code, "detail": str(error), "retryAfterSec": error.retry_after_sec}))
-		return 1
+		for request in [RunRequest(repo=repo_arg, lang=lang, force=force or None), *([RunRequest(repo=repo_arg, lang=localize_to)] if localize_to else [])]:
+			response = await service.request_run(request, client="cli")
+			if response.runId:
+				await asyncio.gather(*(flight.task for flight in list(service.flights.values())), return_exceptions=True)
+				log = service.registry.get(response.runId)
+				print(f"run {log.run_id}")
+				for event in log.events:
+					print(describe_event(event))
+				responses.append([json.loads(event.json()) for event in log.events])
+			else:
+				summary = {"error": response.error, "retryAfterSec": response.retryAfterSec, "stale": response.stale}
+				if response.analysis:
+					summary |= {"cached": response.analysis.runId, "lang": response.analysis.lang, "status": response.analysis.status}
+				print(json.dumps(summary))
+				responses.append(json.loads(response.json()))
 	finally:
 		await github.aclose()
-
-	logs = [registry.create()]
-	analysis = await orchestrator.cold_start(logs[0], repo, sha, lang)
-	if analysis and localize_to:
-		logs.append(registry.create())
-		await orchestrator.localize(logs[1], analysis, localize_to)
-	for log in logs:
-		print(f"run {log.run_id}")
-		for event in log.events:
-			print(describe_event(event))
 	if out:
-		out.write_text(json.dumps([[json.loads(event.json()) for event in log.events] for log in logs], ensure_ascii=False, indent="\t"))
-	return 0 if all(log.events[-1].runStatus != "failed" for log in logs) else 1
+		out.write_text(json.dumps(responses, ensure_ascii=False, indent="\t"))
+	return 0
 
 
 def main() -> None:
 	parser = argparse.ArgumentParser(description="Run the Coordinator agent, or orchestrate one analysis with --run.")
 	parser.add_argument("--run", metavar="OWNER/NAME", help="analyze one repository against the running specialist agents")
 	parser.add_argument("--lang", default="en", choices=["en", "zh", "ja", "ko"])
-	parser.add_argument("--localize", choices=["en", "zh", "ja", "ko"], help="after the cold start, localize the result into this language")
+	parser.add_argument("--localize", choices=["en", "zh", "ja", "ko"], help="then request the same repository in this language")
+	parser.add_argument("--force", action="store_true", help="bypass the head, snapshot, and analysis caches")
 	parser.add_argument("--out", type=Path, help="write every StageEvent as JSON to this file")
 	args = parser.parse_args()
 	use_certifi_ca_bundle()
 	if args.run:
-		raise SystemExit(asyncio.run(run_cli(args.run, args.lang, args.localize, args.out)))
+		raise SystemExit(asyncio.run(run_cli(args.run, args.lang, args.localize, args.force, args.out)))
 	use_fresh_event_loop()
 	build_agent(load_settings()).run()
 

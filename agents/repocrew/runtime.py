@@ -48,6 +48,8 @@ def specialist_agent(name: AgentName, settings: Settings) -> Agent:
 		enable_agent_inspector=False,
 		publish_agent_details=False,
 		report_events=False,
+		handle_messages_concurrently=True,
+		mark_inactive_on_shutdown=False,
 	)
 
 

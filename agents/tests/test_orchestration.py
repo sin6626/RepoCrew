@@ -60,7 +60,7 @@ async def test_cold_start_runs_scout_then_architect_and_auditor_in_parallel(flas
 	log = registry.create()
 	orchestrator = Orchestrator(fake_request(flask_snapshot, flask_en, delay=0.2), FAST)
 	began = time.monotonic()
-	analysis = await orchestrator.cold_start(log, REPO, flask_snapshot.repo.commitSha, "en")
+	analysis = (await orchestrator.cold_start(log, REPO, flask_snapshot.repo.commitSha, "en")).analysis
 	elapsed = time.monotonic() - began
 
 	assert stages(log)[:5] == [("run", "started"), ("scout", "started"), ("scout", "done"), ("architect", "started"), ("auditor", "started")]
@@ -86,7 +86,7 @@ async def test_cold_start_runs_scout_then_architect_and_auditor_in_parallel(flas
 async def test_hanging_scout_times_out_and_fails_the_run(flask_snapshot, flask_en):
 	log = RunRegistry(ADDRESSES).create()
 	began = time.monotonic()
-	analysis = await Orchestrator(fake_request(flask_snapshot, flask_en, hang_on={"scout"}), FAST).cold_start(log, REPO, "a" * 40, "ja")
+	analysis = (await Orchestrator(fake_request(flask_snapshot, flask_en, hang_on={"scout"}), FAST).cold_start(log, REPO, "a" * 40, "ja")).analysis
 	assert analysis is None
 	assert 0.25 < time.monotonic() - began < 0.6
 	assert stages(log) == [("run", "started"), ("scout", "started"), ("scout", "timeout"), ("run", "failed")]
@@ -97,7 +97,7 @@ async def test_hanging_scout_times_out_and_fails_the_run(flask_snapshot, flask_e
 
 async def test_hanging_auditor_gives_a_partial_run_with_a_valid_map(flask_snapshot, flask_en):
 	log = RunRegistry(ADDRESSES).create()
-	analysis = await Orchestrator(fake_request(flask_snapshot, flask_en, hang_on={"auditor"}), FAST).cold_start(log, REPO, "a" * 40, "en")
+	analysis = (await Orchestrator(fake_request(flask_snapshot, flask_en, hang_on={"auditor"}), FAST).cold_start(log, REPO, "a" * 40, "en")).analysis
 	assert (analysis.status, analysis.audit) == ("partial", None)
 	assert analysis.map == flask_en.map
 	assert ("auditor", "timeout") in stages(log)
@@ -108,7 +108,7 @@ async def test_hanging_auditor_gives_a_partial_run_with_a_valid_map(flask_snapsh
 async def test_architect_error_fails_the_run_with_its_code(flask_snapshot, flask_en):
 	log = RunRegistry(ADDRESSES).create()
 	request = fake_request(flask_snapshot, flask_en, errors={"architect": "llm_unavailable"})
-	assert await Orchestrator(request, FAST).cold_start(log, REPO, "a" * 40, "en") is None
+	assert (await Orchestrator(request, FAST).cold_start(log, REPO, "a" * 40, "en")).analysis is None
 	assert ("architect", "failed") in stages(log)
 	assert (log.events[-1].stage, log.events[-1].runStatus, log.events[-1].error) == ("run", "failed", "llm_unavailable")
 
@@ -116,7 +116,7 @@ async def test_architect_error_fails_the_run_with_its_code(flask_snapshot, flask
 async def test_coordinator_revalidates_before_accepting_a_map(flask_snapshot, flask_en):
 	tiny = flask_en.map.copy(update={"nodes": flask_en.map.nodes[:2]})
 	log = RunRegistry(ADDRESSES).create()
-	assert await Orchestrator(fake_request(flask_snapshot, flask_en, map_override=tiny), FAST).cold_start(log, REPO, "a" * 40, "en") is None
+	assert (await Orchestrator(fake_request(flask_snapshot, flask_en, map_override=tiny), FAST).cold_start(log, REPO, "a" * 40, "en")).analysis is None
 	assert log.events[-1].error == "llm_invalid_output"
 
 

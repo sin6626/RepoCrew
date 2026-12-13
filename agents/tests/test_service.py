@@ -1,0 +1,287 @@
+import asyncio
+import time
+
+import httpx
+import pytest
+import respx
+
+from repocrew.cache import Cache, analysis_key
+from repocrew.coordinator import Orchestrator, RunRegistry, Service
+from repocrew.github import GitHub
+from repocrew.limits import DAILY_LLM_CALLS, Limits
+from repocrew.models import (
+	ArchitectResponse,
+	AuditResponse,
+	FileRef,
+	LocalizeResponse,
+	RepoRef,
+	RunRequest,
+	ScoutResponse,
+)
+from repocrew.validate import localized_texts
+
+ADDRESSES = {name: f"agent1q{name}" for name in ("coordinator", "scout", "architect", "auditor")}
+HEAD_URL = "https://api.github.com/repos/pallets/flask/commits/HEAD"
+FAST = {"scout": 0.3, "architect": 0.4, "auditor": 0.3}
+
+
+class Specialists:
+	def __init__(self, snapshot, analyses, audit=None):
+		self.snapshot = snapshot
+		self.analyses = analyses
+		self.audit = audit or analyses["en"].audit
+		self.calls: dict[str, int] = {}
+		self.gate: asyncio.Event | None = None
+		self.hang: set[str] = set()
+		self.explode = False
+
+	async def __call__(self, stage, message, response_type):
+		self.calls[stage] = self.calls.get(stage, 0) + 1
+		if self.explode:
+			raise RuntimeError("specialist bug")
+		if self.gate is not None:
+			await self.gate.wait()
+		if stage in self.hang:
+			await asyncio.Event().wait()
+		await asyncio.sleep(0.01)
+		if response_type is ScoutResponse:
+			repo = self.snapshot.repo.copy(update={"owner": message.repo.owner, "name": message.repo.name, "commitSha": message.sha})
+			return ScoutResponse(runId=message.runId, snapshot=self.snapshot.copy(update={"repo": repo}), lines=["read"])
+		if response_type is LocalizeResponse:
+			target = self.analyses[message.lang]
+			texts = localized_texts(target.map if message.target == "map" else target.audit)
+			return LocalizeResponse(runId=message.runId, texts=texts, model="asi1-mini", provider="asi-one")
+		if response_type is ArchitectResponse:
+			return ArchitectResponse(runId=message.runId, map=self.analyses["en"].map, model="asi1-mini", provider="asi-one")
+		audit = self.audit.copy(update={"findings": [f.copy(update={"nodeIds": []}) for f in self.audit.findings]})
+		return AuditResponse(runId=message.runId, audit=audit, model="asi1-mini", provider="asi-one")
+
+
+@pytest.fixture
+def analyses(flask_analysis):
+	return {lang: flask_analysis(lang) for lang in ("en", "zh", "ja", "ko")}
+
+
+@pytest.fixture
+def clock():
+	return [time.time()]
+
+
+@pytest.fixture
+async def world(tmp_path, flask_snapshot, analyses, clock):
+	specialists = Specialists(flask_snapshot, analyses)
+	github = GitHub(token="ghp_test")
+	cache = Cache(tmp_path / "cache", clock=lambda: clock[0])
+	service = Service(cache, github, Orchestrator(specialists, FAST), RunRegistry(ADDRESSES), Limits(clock=lambda: clock[0]))
+	yield service, specialists
+	await asyncio.gather(*(flight.task for flight in list(service.flights.values())), return_exceptions=True)
+	await github.aclose()
+
+
+SHA = "49943b5a94413a530761350f04e896f76e8d620e"
+REPO = RepoRef(owner="pallets", name="flask")
+
+
+async def settle(service):
+	await asyncio.gather(*(flight.task for flight in list(service.flights.values())), return_exceptions=True)
+
+
+def run(lang="en", **fields):
+	return RunRequest(repo="https://github.com/pallets/flask", lang=lang, **fields)
+
+
+def head_ok(sha=SHA):
+	return httpx.Response(200, json={"sha": sha}, headers={"x-ratelimit-remaining": "4000"})
+
+
+@respx.mock
+async def test_cold_start_then_cache_hit_uses_the_head_cache(world):
+	service, specialists = world
+	head = respx.get(HEAD_URL).mock(return_value=head_ok())
+	first = await service.request_run(run(), "1.1.1.1")
+	assert first.runId and not first.analysis
+	await settle(service)
+	second = await service.request_run(run(), "1.1.1.1")
+	assert second.analysis.runId == first.runId
+	assert head.call_count == 1
+	assert specialists.calls == {"scout": 1, "architect": 1, "auditor": 1}
+
+
+@respx.mock
+async def test_two_concurrent_same_language_requests_share_one_run(world):
+	service, specialists = world
+	respx.get(HEAD_URL).mock(return_value=head_ok())
+	first, second = await asyncio.gather(service.request_run(run(), "1.1.1.1"), service.request_run(run(), "2.2.2.2"))
+	assert first.runId == second.runId
+	await settle(service)
+	assert specialists.calls["scout"] == 1
+	replay = service.events(first.runId, -1)
+	assert replay.done and [e.seq for e in replay.events] == list(range(len(replay.events)))
+	assert (replay.events[0].stage, replay.events[-1].runStatus) == ("run", "done")
+
+
+@respx.mock
+async def test_other_language_waits_for_the_inflight_structure_then_localizes(world, analyses):
+	service, specialists = world
+	respx.get(HEAD_URL).mock(return_value=head_ok())
+	en = await service.request_run(run("en"), "1.1.1.1")
+	zh = await service.request_run(run("zh"), "1.1.1.1")
+	assert en.runId != zh.runId
+	await settle(service)
+	assert specialists.calls == {"scout": 1, "architect": 2, "auditor": 2}
+	events = service.events(zh.runId, -1).events
+	assert ("scout", "skipped") in [(e.stage, e.status) for e in events]
+	localized = events[-1].analysis
+	original = analyses["en"]
+	assert [n.id for n in localized.map.nodes] == [n.id for n in original.map.nodes]
+	assert [(e.id, e.source, e.target) for e in localized.map.edges] == [(e.id, e.source, e.target) for e in original.map.edges]
+	assert [[f.path for f in n.files] for n in localized.map.nodes] == [[f.path for f in n.files] for n in original.map.nodes]
+	assert localized.map == analyses["zh"].map
+	cached = await service.request_run(run("zh", sha=SHA), "1.1.1.1")
+	assert cached.analysis == localized
+
+
+async def test_requests_with_a_sha_never_call_github(world):
+	service, specialists = world
+	with respx.mock(assert_all_called=False) as router:
+		github = router.route(host="api.github.com").mock(return_value=httpx.Response(500))
+		started = await service.request_run(run(sha=SHA), "1.1.1.1")
+		await settle(service)
+		ja = await service.request_run(run("ja", sha=SHA), "1.1.1.1")
+		await settle(service)
+		cached = await service.request_run(run("ja", sha=SHA), "1.1.1.1")
+		assert started.runId and ja.runId and cached.analysis.lang == "ja"
+		assert github.call_count == 0
+
+
+async def test_invalid_sha_and_repo_inputs_are_rejected_without_github(world):
+	service, _ = world
+	with respx.mock(assert_all_called=False) as router:
+		github = router.route(host="api.github.com").mock(return_value=httpx.Response(500))
+		for request in (run(sha="abc"), run(sha=SHA.upper()), run(sha=SHA + "0"), RunRequest(repo="https://gitlab.com/a/b", lang="en"), RunRequest(repo="a b", lang="en")):
+			assert (await service.request_run(request, "1.1.1.1")).error == "invalid_input"
+		assert github.call_count == 0
+
+
+@respx.mock
+async def test_force_on_the_same_sha_reruns_but_never_rewrites_the_cache(world):
+	service, specialists = world
+	head = respx.get(HEAD_URL).mock(return_value=head_ok())
+	await service.request_run(run(), "1.1.1.1")
+	await settle(service)
+	path = service.cache.path(analysis_key(REPO, SHA, "en"))
+	before = (path.stat().st_mtime_ns, path.read_bytes())
+	forced = await service.request_run(run(force=True), "1.1.1.1")
+	await settle(service)
+	assert forced.runId and specialists.calls["scout"] == 2
+	assert head.call_count == 2
+	assert service.events(forced.runId, -1).events[-1].analysis.runId == forced.runId
+	assert (path.stat().st_mtime_ns, path.read_bytes()) == before
+
+
+@respx.mock
+async def test_partial_is_completed_by_retrying_only_the_auditor(world, flask_snapshot):
+	service, specialists = world
+	respx.get(HEAD_URL).mock(return_value=head_ok())
+	specialists.hang = {"auditor"}
+	await service.request_run(run(), "1.1.1.1")
+	await settle(service)
+	partial = service.cache.get_analysis(REPO, SHA, "en")
+	assert (partial.status, partial.audit) == ("partial", None)
+	assert "pyproject.toml" not in {e.path for e in partial.excerpts}
+
+	extra = specialists.audit.findings[0].copy(update={"id": "f7-manifest", "evidence": [FileRef(path="pyproject.toml")]})
+	specialists.audit = specialists.audit.copy(update={"findings": [*specialists.audit.findings[:5], extra]})
+	specialists.hang = set()
+	calls_before = dict(specialists.calls)
+	retried = await service.request_run(run(sha=SHA, retry="auditor"), "1.1.1.1")
+	await settle(service)
+	done = service.cache.get_analysis(REPO, SHA, "en")
+	assert (done.status, done.runId) == ("done", retried.runId)
+	assert done.audit is not None and done.map == partial.map
+	paths = [e.path for e in done.excerpts]
+	assert "pyproject.toml" in paths and len(paths) == len(set(paths))
+	assert {k: specialists.calls[k] - calls_before.get(k, 0) for k in specialists.calls} == {"scout": 0, "architect": 0, "auditor": 1}
+	assert [s.status for s in done.stages] == ["done", "done", "done"]
+	assert (await service.request_run(run(sha=SHA, retry="auditor"), "1.1.1.1")).error == "invalid_input"
+	assert (await service.request_run(run(retry="auditor"), "1.1.1.1")).error == "invalid_input"
+
+
+@respx.mock
+async def test_rate_limited_github_serves_a_stale_cache(world, clock):
+	service, _ = world
+	respx.get(HEAD_URL).mock(return_value=head_ok())
+	await service.request_run(run(), "1.1.1.1")
+	await settle(service)
+	clock[0] += 3600
+	reset = int(time.time()) + 900
+	respx.get(HEAD_URL).mock(return_value=httpx.Response(403, headers={"x-ratelimit-remaining": "0", "x-ratelimit-reset": str(reset)}))
+	stale = await service.request_run(run("ko"), "1.1.1.1")
+	assert stale.stale is True and stale.analysis.repo.commitSha == SHA
+
+
+@respx.mock
+async def test_rate_limited_github_without_cache_reports_when_to_retry(world):
+	service, _ = world
+	reset = int(time.time()) + 900
+	respx.get(HEAD_URL).mock(return_value=httpx.Response(403, headers={"x-ratelimit-remaining": "0", "x-ratelimit-reset": str(reset)}))
+	response = await service.request_run(run(), "1.1.1.1")
+	assert response.error == "github_rate_limited" and 890 <= response.retryAfterSec <= 900
+	assert response.analysis is None and not response.stale
+
+
+async def test_sixth_cold_start_from_one_client_is_rate_limited(world):
+	service, _ = world
+	shas = [f"{i:040x}" for i in range(1, 7)]
+	responses = []
+	for sha in shas:
+		responses.append(await service.request_run(run(sha=sha), "9.9.9.9"))
+		await settle(service)
+	assert all(r.runId for r in responses[:5])
+	assert responses[5].error == "client_rate_limited" and responses[5].retryAfterSec > 0
+	assert (await service.request_run(run(sha=f"{7:040x}"), "8.8.8.8")).runId
+
+
+async def test_fifth_concurrent_cold_start_is_rejected_and_slots_come_back(world):
+	service, specialists = world
+	specialists.gate = asyncio.Event()
+	started = [await service.request_run(run(sha=f"{i:040x}"), f"10.0.0.{i}") for i in range(1, 5)]
+	assert all(r.runId for r in started)
+	fifth = await service.request_run(run(sha=f"{5:040x}"), "10.0.0.5")
+	assert fifth.error == "client_rate_limited" and fifth.retryAfterSec > 0
+	assert service.limits.active_cold_starts == 4
+	specialists.gate.set()
+	await settle(service)
+	assert service.limits.active_cold_starts == 0
+
+
+async def test_slots_are_returned_after_timeouts_and_crashes(world):
+	service, specialists = world
+	specialists.hang = {"scout"}
+	timed_out = await service.request_run(run(sha=f"{1:040x}"), "1.1.1.1")
+	await settle(service)
+	assert service.events(timed_out.runId, -1).events[-1].error == "agent_timeout"
+	specialists.hang, specialists.explode = set(), True
+	crashed = await service.request_run(run(sha=f"{2:040x}"), "1.1.1.1")
+	await settle(service)
+	assert service.events(crashed.runId, -1).events[-1].runStatus == "failed"
+	assert service.limits.active_cold_starts == 0
+	assert not service.flights
+
+
+async def test_daily_llm_budget_stops_new_runs_but_serves_the_cache(world):
+	service, _ = world
+	await service.request_run(run(sha=SHA), "1.1.1.1")
+	await settle(service)
+	service.limits.llm.spend(DAILY_LLM_CALLS - service.limits.llm.spent)
+	cold = await service.request_run(run(sha=f"{1:040x}"), "1.1.1.1")
+	localize = await service.request_run(run("ja", sha=SHA), "1.1.1.1")
+	cached = await service.request_run(run(sha=SHA), "1.1.1.1")
+	assert cold.error == localize.error == "client_rate_limited"
+	assert cold.retryAfterSec > 0 and localize.retryAfterSec > 0
+	assert cached.analysis is not None
+
+
+async def test_unknown_run_has_no_events(world):
+	service, _ = world
+	assert service.events("run_missing", -1) is None
