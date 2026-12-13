@@ -3,18 +3,31 @@ import { Check } from "lucide-react";
 import type { RepoNodeData } from "../../lib/graph";
 import { t, type Lang } from "../../lib/i18n";
 
-export type CanvasNodeData = RepoNodeData & { lang: Lang; dim: boolean };
+/** `marks` are the △ numbers of the risks on this node; they draw its revision cloud (6.6). */
+export type CanvasNodeData = RepoNodeData & { lang: Lang; dim: boolean; marks: number[] | null };
 export type CanvasNode = Node<CanvasNodeData, "repo">;
 
 // Handles only anchor the left-to-right edges; nothing on the drawing is connectable.
 const HANDLE = "!size-1 !min-h-0 !min-w-0 !border-0 !opacity-0";
+
+// A revision cloud: half-circle scallops along a rectangle, traced clockwise so every arc bulges outward.
+const CLOUD_PAD = 10;
+function cloudPath(width: number, height: number, scallop: number): string {
+	const across = Math.max(2, Math.round(width / scallop));
+	const down = Math.max(2, Math.round(height / scallop));
+	const dx = width / across;
+	const dy = height / down;
+	const run = (count: number, x: number, y: number, r: number) => ` a${r},${r} 0 0 1 ${x},${y}`.repeat(count);
+	return `M0,0${run(across, dx, 0, dx / 2)}${run(down, 0, dy, dy / 2)}${run(across, -dx, 0, dx / 2)}${run(down, 0, -dy, dy / 2)}Z`;
+}
+const CLOUD = cloudPath(240 + CLOUD_PAD * 2, 88 + CLOUD_PAD * 2, 20);
 
 /**
  * TechStack 6.6 node card: a fixed 240x88 sheet, so the four languages never change the layout. A dimmed node is a
  * dashed construction outline with ink-3 text, not a faded card.
  */
 export function RepoNode({ data, selected }: NodeProps<CanvasNode>) {
-	const { node, badges, lang, dim } = data;
+	const { node, badges, lang, dim, marks } = data;
 	const files = node.files.length === 1 ? t("drawing.filesOne", {}, lang) : t("drawing.files", { n: node.files.length }, lang);
 	return (
 		<div
@@ -23,6 +36,15 @@ export function RepoNode({ data, selected }: NodeProps<CanvasNode>) {
 			} ${selected ? "shadow-[0_0_0_1px_var(--ink-1)] dark:border-ink-1" : ""}`}
 		>
 			<Handle type="target" position={Position.Left} isConnectable={false} className={HANDLE} />
+			{marks && (
+				// Static in v1 (the drawing animation is v2). Tags carry the revision table's numbers.
+				<>
+					<svg aria-hidden className="pointer-events-none absolute overflow-visible" style={{ left: -CLOUD_PAD - 1, top: -CLOUD_PAD - 1 }} width={240 + CLOUD_PAD * 2} height={88 + CLOUD_PAD * 2}>
+						<path d={CLOUD} fill="none" className={dim ? "stroke-construction" : "stroke-pen-auditor"} strokeWidth={1.25} vectorEffect="non-scaling-stroke" />
+					</svg>
+					<span className={`absolute -top-7 -left-2 bg-paper px-0.5 font-mono text-11 leading-4 tabular-nums ${dim ? "text-construction" : "text-pen-auditor"}`}>{marks.map((mark) => `△${mark}`).join(" ")}</span>
+				</>
+			)}
 			<div className="flex h-4 items-center justify-between font-mono text-11 tabular-nums">
 				<span className={`rounded-xs border px-1 leading-[14px] tracking-label ${dim ? "border-construction" : "border-hairline text-ink-2"}`}>{t(`drawing.kind.${node.kind}`, {}, lang)}</span>
 				<span className="text-ink-3">{files}</span>

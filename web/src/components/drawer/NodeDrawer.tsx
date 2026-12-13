@@ -1,0 +1,165 @@
+import { Drawer } from "@base-ui/react/drawer";
+import { ArrowUpRight, Check, X } from "lucide-react";
+import { useRef } from "react";
+import type { Analysis, GraphNode } from "../../lib/contract.gen";
+import type { RepoGraph } from "../../lib/graph";
+import { t, type Lang } from "../../lib/i18n";
+import { fileUrl, lineAnchor } from "../../lib/links";
+import { AgentText } from "../AgentText";
+import type { Revision } from "../revisions/numbering";
+import { CodeExcerpt } from "./CodeExcerpt";
+
+export const DRAWER_WIDTH = 440;
+
+function NodeList({ ids, graph, onSelect, lang }: { ids: readonly string[]; graph: RepoGraph; onSelect: (nodeId: string) => void; lang: Lang }) {
+	if (!ids.length) return <p className="text-14 text-ink-3">{t("drawer.none", {}, lang)}</p>;
+	return (
+		<ul className="flex flex-wrap gap-1.5">
+			{ids.map((id) => (
+				<li key={id}>
+					<button
+						type="button"
+						onClick={() => onSelect(id)}
+						className="rounded-xs border border-control-border bg-sheet px-2 py-0.5 text-12 text-ink-1 transition-[background-color] hover:bg-paper"
+					>
+						{graph.nodes.find((node) => node.id === id)?.data.node.label ?? id}
+					</button>
+				</li>
+			))}
+		</ul>
+	);
+}
+
+/**
+ * The node's detail drawing (V1-04, 6.6): a Base UI Drawer, 440px on the right and a bottom sheet below 640px. It is
+ * not modal, so the drawing stays live: clicking another node swaps the content, Esc or the close button shuts it.
+ * Sections are grouped by spacing only. Every link is built from a path with `fileUrl()`; every agent text is plain.
+ */
+export function NodeDrawer({
+	node,
+	graph,
+	analysis,
+	revisions,
+	lang,
+	compact,
+	onSelect,
+	onClose,
+}: {
+	node: GraphNode | null;
+	graph: RepoGraph;
+	analysis: Analysis | null;
+	revisions: readonly Revision[];
+	lang: Lang;
+	compact: boolean;
+	onSelect: (nodeId: string) => void;
+	onClose: () => void;
+}) {
+	// Keep the last node on screen while the drawer slides out.
+	const shown = useRef<GraphNode | null>(null);
+	if (node) shown.current = node;
+	const current = node ?? shown.current;
+	const around = current ? graph.neighborhood(current.id) : null;
+	const notes = current ? revisions.filter(({ finding }) => finding.nodeIds?.includes(current.id)) : [];
+	const repo = analysis?.repo ?? null;
+
+	return (
+		<Drawer.Root open={node !== null} onOpenChange={(open) => !open && onClose()} modal={false} disablePointerDismissal swipeDirection={compact ? "down" : "right"}>
+			<Drawer.Portal>
+				<Drawer.Popup
+					aria-label={current ? t("drawer.title", { name: current.label }, lang) : undefined}
+					className="fixed top-24 right-0 bottom-0 z-40 flex w-[440px] flex-col border-l border-node-border bg-sheet transition-transform duration-[240ms] ease-out outline-none motion-reduce:transition-none data-[ending-style]:translate-x-full data-[starting-style]:translate-x-full max-sm:top-auto max-sm:left-0 max-sm:h-[62dvh] max-sm:w-full max-sm:border-t max-sm:border-l-0 max-sm:data-[ending-style]:translate-x-0 max-sm:data-[ending-style]:translate-y-full max-sm:data-[starting-style]:translate-x-0 max-sm:data-[starting-style]:translate-y-full"
+				>
+					{current && around && (
+						<>
+							<header className="flex shrink-0 items-start gap-3 border-b border-node-border px-5 py-4">
+								<span className="mt-0.5 rounded-xs border border-hairline px-1 font-mono text-11 leading-[14px] tracking-label text-ink-2">{t(`drawing.kind.${current.kind}`, {}, lang)}</span>
+								<Drawer.Title className="min-w-0 flex-1 text-16 font-semibold text-ink-1 [overflow-wrap:anywhere]">{t("drawer.title", { name: current.label }, lang)}</Drawer.Title>
+								<Drawer.Close aria-label={t("drawer.close", {}, lang)} className="relative -mt-1 -mr-2 grid size-8 shrink-0 place-items-center rounded-xs text-ink-2 hover:text-ink-1 after:absolute after:-inset-1.5">
+									<X aria-hidden className="size-4" />
+								</Drawer.Close>
+							</header>
+
+							<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-4 pb-8 [scrollbar-width:thin]">
+								<AgentText text={current.summary} className="block text-14 text-ink-1" />
+
+								<div className="mt-6 grid grid-cols-2 gap-4">
+									<section>
+										<h3 className="drawing-label">{t("drawer.upstream", {}, lang)}</h3>
+										<div className="mt-2">
+											<NodeList ids={around.upstream} graph={graph} onSelect={onSelect} lang={lang} />
+										</div>
+									</section>
+									<section>
+										<h3 className="drawing-label">{t("drawer.downstream", {}, lang)}</h3>
+										<div className="mt-2">
+											<NodeList ids={around.downstream} graph={graph} onSelect={onSelect} lang={lang} />
+										</div>
+									</section>
+								</div>
+
+								{notes.length > 0 && (
+									<section className="mt-6">
+										{/* The heading names the Auditor: Chinese, Japanese and Korean keep its case. */}
+										<h3 className="drawing-label [&:is(:lang(zh),:lang(ja),:lang(ko))]:normal-case">{t("drawer.findings", {}, lang)}</h3>
+										<ul className="mt-2 space-y-3">
+											{notes.map(({ finding, mark }) => (
+												<li key={finding.id} className="grid grid-cols-[28px_1fr] gap-x-1">
+													<span className="pt-0.5 font-mono text-11 leading-4">
+														{mark === null ? <Check aria-hidden className="size-3.5 text-approve-green" strokeWidth={3} /> : <span className="text-pen-auditor">△{mark}</span>}
+													</span>
+													<span className="min-w-0">
+														<AgentText text={finding.title} className="block text-14 font-medium text-ink-1" />
+														<AgentText text={finding.detail} className="mt-0.5 block text-12 text-ink-2" />
+														{repo &&
+															finding.evidence.map((ref) => (
+																<a key={`${ref.path}${lineAnchor(ref)}`} href={fileUrl(repo, ref)} target="_blank" rel="noreferrer" className="mt-0.5 flex items-start gap-1 font-mono text-11 text-ink-2 hover:text-ink-1">
+																	<span className="[overflow-wrap:anywhere]">
+																		{ref.path}
+																		{lineAnchor(ref).replace("#L", ":").replace("-L", "–")}
+																	</span>
+																	<ArrowUpRight aria-hidden className="mt-0.5 size-3 shrink-0" />
+																</a>
+															))}
+													</span>
+												</li>
+											))}
+										</ul>
+									</section>
+								)}
+
+								<section className="mt-6">
+									<h3 className="drawing-label">{t("drawer.files", {}, lang)}</h3>
+									<ul className="mt-2 space-y-4">
+										{current.files.map((file) => {
+											const excerpt = graph.excerptFor(file.path);
+											return (
+												<li key={file.path}>
+													<div className="flex items-start justify-between gap-3">
+														<span className="min-w-0 font-mono text-12 text-ink-1 [overflow-wrap:anywhere]">{file.path}</span>
+														{repo && (
+															<a href={fileUrl(repo, file)} target="_blank" rel="noreferrer" className="flex shrink-0 items-center gap-1 text-12 text-ink-2 hover:text-ink-1">
+																{t("drawer.openOnGitHub", {}, lang)}
+																<ArrowUpRight aria-hidden className="size-3" />
+															</a>
+														)}
+													</div>
+													{excerpt ? (
+														<div className="mt-2 -mx-5 border-y border-hairline">
+															<CodeExcerpt excerpt={excerpt} cited={graph.citedLines(file.path)} />
+														</div>
+													) : (
+														<p className="mt-1 text-12 text-ink-3">{t("drawer.notRead", {}, lang)}</p>
+													)}
+												</li>
+											);
+										})}
+									</ul>
+								</section>
+							</div>
+						</>
+					)}
+				</Drawer.Popup>
+			</Drawer.Portal>
+		</Drawer.Root>
+	);
+}

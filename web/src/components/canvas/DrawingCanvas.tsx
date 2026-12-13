@@ -25,6 +25,10 @@ export interface DrawingCanvasProps {
 	selectedId: string | null;
 	onSelect: (nodeId: string | null) => void;
 	fitViewOptions: FitViewOptions;
+	/** △ numbers per node from the revision table, once the audit exists. */
+	marks: Map<string, number[]> | null;
+	/** The tour drives the camera, so the zoom controls step aside while it runs. */
+	controlsHidden?: boolean;
 	/** Bottom offset of the zoom controls, so they clear the title block's mobile row. */
 	controlsClassName?: string;
 }
@@ -33,16 +37,16 @@ export interface DrawingCanvasProps {
  * The drawing (TechStack 6.4): one theme source through `forceColorMode`, two grid layers, zoom 0.25 to 2. Positions
  * come from graph.ts and never depend on text, so a theme or language switch leaves the viewport where it is.
  */
-export function DrawingCanvas({ graph, repo, lang, theme, focus, selectedId, onSelect, fitViewOptions, controlsClassName = "" }: DrawingCanvasProps) {
+export function DrawingCanvas({ graph, repo, lang, theme, focus, selectedId, onSelect, fitViewOptions, marks, controlsHidden = false, controlsClassName = "" }: DrawingCanvasProps) {
 	const nodes = useMemo<CanvasNode[]>(
 		() =>
 			graph.nodes.map((node) => ({
 				...node,
 				selected: node.id === selectedId,
 				ariaLabel: `${node.data.node.label}, ${t(`drawing.kind.${node.data.node.kind}`, {}, lang)}`,
-				data: { ...node.data, lang, dim: focus ? !focus.nodeIds.has(node.id) : false },
+				data: { ...node.data, lang, dim: focus ? !focus.nodeIds.has(node.id) : false, marks: marks?.get(node.id) ?? null },
 			})),
-		[graph, selectedId, focus, lang],
+		[graph, selectedId, focus, lang, marks],
 	);
 	const edges = useMemo<CanvasEdge[]>(() => {
 		const seen = new Map<string, number>();
@@ -91,11 +95,13 @@ export function DrawingCanvas({ graph, repo, lang, theme, focus, selectedId, onS
 				elevateEdgesOnSelect={false}
 				selectNodesOnDrag={false}
 				zoomOnDoubleClick={false}
+				// Space belongs to the tour (V1-05: play and pause); dragging pans the drawing.
+				panActivationKeyCode={null}
 			>
 				<ArrowMarkers />
 				<Background id="grid-minor" className="rc-grid-minor" variant={BackgroundVariant.Lines} gap={24} />
 				<Background id="grid-major" className="rc-grid-major" variant={BackgroundVariant.Lines} gap={120} />
-				<CanvasControls lang={lang} fitViewOptions={fitViewOptions} className={controlsClassName} />
+				{!controlsHidden && <CanvasControls lang={lang} fitViewOptions={fitViewOptions} className={controlsClassName} />}
 			</ReactFlow>
 		</div>
 	);

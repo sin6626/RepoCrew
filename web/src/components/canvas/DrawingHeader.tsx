@@ -1,4 +1,4 @@
-import { ArrowUpRight, MessageSquare, RotateCw } from "lucide-react";
+import { ArrowUpRight, MessageSquare, RotateCw, Route } from "lucide-react";
 import { t, type Lang } from "../../lib/i18n";
 import { ASI_ONE_CHAT_URL, chatPrompt } from "../../lib/links";
 import type { Phase, RepoRun } from "../../lib/run";
@@ -11,13 +11,30 @@ const BUSY: readonly Phase[] = ["resolving", "scouting", "analyzing", "localizin
 const ACTION =
 	"relative inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-xs border border-control-border bg-sheet px-2 text-14 text-ink-1 transition-[background-color] hover:bg-paper after:absolute after:-inset-1.5 disabled:text-ink-3 disabled:hover:bg-sheet max-lg:w-8 max-lg:px-0";
 
-/** The drawing's header strip: `fullName@sha`, replay or live, and the three page actions (V1-07, V1-08). */
-export function DrawingHeader({ run, owner, repo, lang }: { run: RepoRun; owner: string; repo: string; lang: Lang }) {
+/** The drawing's header strip: `fullName@sha`, replay or live, and the page actions (V1-05, V1-07, V1-08). */
+export function DrawingHeader({
+	run,
+	owner,
+	repo,
+	lang,
+	tourReady,
+	touring,
+	onStartTour,
+}: {
+	run: RepoRun;
+	owner: string;
+	repo: string;
+	lang: Lang;
+	tourReady: boolean;
+	touring: boolean;
+	onStartTour: () => void;
+}) {
 	const meta = run.analysis?.repo ?? run.scout?.repo ?? null;
 	const busy = BUSY.includes(run.phase);
 	// V1-08: after a rate-limit refusal the button waits out `retryAfterSec`; another click would only be refused again.
 	const wait = useCountdown(run.error === "client_rate_limited" ? run.retryAfterSec : null);
 	const rerun = t("page.rerun", {}, lang);
+	const start = t("guide.start", {}, lang);
 	const chat = t("page.chat", {}, lang);
 	const prompt = chatPrompt(meta?.owner ?? owner, meta?.name ?? repo);
 
@@ -29,6 +46,12 @@ export function DrawingHeader({ run, owner, repo, lang }: { run: RepoRun; owner:
 			</h1>
 			<span className="drawing-label shrink-0">{t(`tour.phase.${run.phase}`, {}, lang)}</span>
 			<div className="ml-auto flex shrink-0 items-center gap-2">
+				<Tooltip label={start}>
+					<button type="button" aria-label={start} disabled={!tourReady || touring} onClick={onStartTour} className={`${ACTION} lg:min-w-28`}>
+						<Route aria-hidden className="size-4 shrink-0" />
+						<span className="max-lg:sr-only">{start}</span>
+					</button>
+				</Tooltip>
 				<Tooltip label={rerun}>
 					<button type="button" aria-label={rerun} disabled={busy || Boolean(wait)} onClick={run.rerun} className={`${ACTION} lg:min-w-28`}>
 						<RotateCw aria-hidden className="size-4 shrink-0" />

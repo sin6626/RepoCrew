@@ -141,6 +141,48 @@ export const en = {
 		scout: "Scout's survey",
 		auditor: "Auditor's review",
 	},
+	revisions: {
+		title: "Revisions",
+		expand: "Show revisions",
+		collapse: "Hide revisions",
+		severity: {
+			high: "High",
+			medium: "Med",
+			low: "Low",
+		},
+		category: {
+			coupling: "Coupling",
+			security: "Security",
+			maintainability: "Upkeep",
+			performance: "Speed",
+			testing: "Testing",
+			structure: "Structure",
+		},
+		failed: "Auditor did not finish.",
+		checking: "Auditor is checking again.",
+		offMap: "Not on the map",
+	},
+	drawer: {
+		title: "Detail · {name}",
+		close: "Close",
+		upstream: "Upstream",
+		downstream: "Downstream",
+		none: "None",
+		files: "Files",
+		openOnGitHub: "Open on GitHub",
+		notRead: "The source of this file was not read.",
+		findings: "Auditor's notes",
+	},
+	guide: {
+		label: "Tour",
+		start: "Start tour",
+		prev: "Previous step",
+		next: "Next step",
+		play: "Autoplay",
+		pause: "Pause",
+		exit: "Exit tour",
+		step: "Step {n}",
+	},
 };
 
 export type Dict = typeof en;
