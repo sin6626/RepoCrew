@@ -68,22 +68,18 @@ export function TitleBlock({
 	owner,
 	repo,
 	lang,
-	collapse = false,
-	onExpand,
+	open,
+	onOpenChange,
 }: {
 	run: RepoRun;
 	owner: string;
 	repo: string;
 	lang: Lang;
-	collapse?: boolean;
-	onExpand?: () => void;
+	/** Below 640px: the full block is open above the row. The drawing owns it, so the tour and the drawer can fold it. */
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
 }) {
 	const elapsed = useLiveElapsed(run);
-	const [open, setOpen] = useState(false);
-	// 375px: the expanded block folds back when the tour, the drawer or the revision table opens.
-	useEffect(() => {
-		if (collapse) setOpen(false);
-	}, [collapse]);
 	const meta = run.analysis?.repo ?? run.scout?.repo ?? null;
 	const sheet = `${meta?.fullName ?? `${owner}/${repo}`}${meta ? `@${meta.commitSha.slice(0, 7)}` : ""}`;
 	const coverage = (run.analysis?.scout ?? run.scout)?.coverage;
@@ -154,10 +150,7 @@ export function TitleBlock({
 				type="button"
 				aria-expanded={open}
 				aria-label={t(open ? "titleblock.collapse" : "titleblock.expand", {}, lang)}
-				onClick={() => {
-					if (!open) onExpand?.();
-					setOpen(!open);
-				}}
+				onClick={() => onOpenChange(!open)}
 				className={`flex h-11 w-full items-center gap-3 rounded-xs border border-node-border bg-sheet px-3 sm:hidden ${open ? "rounded-t-none" : ""}`}
 			>
 				{STAGES.map((stage) => (

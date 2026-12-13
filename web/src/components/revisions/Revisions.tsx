@@ -1,5 +1,4 @@
 import { ArrowUpRight, Check, ChevronUp, Triangle } from "lucide-react";
-import { useEffect, useState } from "react";
 import { actionKey, recoveryFor } from "../../lib/errors";
 import { t, type Lang } from "../../lib/i18n";
 import { fileUrl, lineAnchor, type PinnedRepo } from "../../lib/links";
@@ -20,25 +19,19 @@ export function Revisions({
 	revisions,
 	repo,
 	lang,
-	compact,
-	collapse,
-	onExpand,
+	open,
+	onOpenChange,
 	onOpenNode,
 }: {
 	run: RepoRun;
 	revisions: readonly Revision[];
 	repo: PinnedRepo | null;
 	lang: Lang;
-	compact: boolean;
-	/** Folds the table when this turns true (375px: the tour, the drawer or the title block opened); the user can open it again. */
-	collapse: boolean;
-	onExpand: () => void;
+	/** Open or folded. The drawing owns it: below 640px the tour, the drawer and the title block fold the table. */
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
 	onOpenNode: ((nodeId: string) => void) | null;
 }) {
-	const [open, setOpen] = useState(!compact);
-	useEffect(() => {
-		if (collapse) setOpen(false);
-	}, [collapse]);
 	const fade = useEdgeFade<HTMLDivElement>();
 	const auditor = run.stages.auditor;
 	const failed = !run.audit && (auditor.status === "failed" || auditor.status === "timeout");
@@ -79,10 +72,7 @@ export function Revisions({
 						type="button"
 						aria-expanded={open}
 						aria-label={t(open ? "revisions.collapse" : "revisions.expand", {}, lang)}
-						onClick={() => {
-							if (!open) onExpand();
-							setOpen(!open);
-						}}
+						onClick={() => onOpenChange(!open)}
 						className="relative grid size-8 place-items-center rounded-xs text-ink-3 hover:text-ink-1 after:absolute after:-inset-1.5"
 					>
 						<ChevronUp aria-hidden className={`size-4 transition-transform ${open ? "" : "rotate-180"}`} />

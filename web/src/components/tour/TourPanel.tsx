@@ -45,13 +45,17 @@ export function TourPanel({
 			if (event.key === "ArrowRight") controller.next();
 			else if (event.key === "ArrowLeft") controller.prev();
 			else if (event.key === " ") controller.toggle();
-			// With the drawer open, Esc closes the drawer first; the tour stays.
-			else if (event.key === "Escape" && !drawerOpen) onExit();
-			else return;
+			// With the drawer open, Esc closes the drawer first; the tour stays. Without it, Esc exits and goes no further: a
+			// focused node (where the closed drawer hands focus back) would take it as "select me" and reopen the drawer.
+			else if (event.key === "Escape" && !drawerOpen) {
+				event.stopPropagation();
+				onExit();
+			} else return;
 			event.preventDefault();
 		}
-		window.addEventListener("keydown", onKey);
-		return () => window.removeEventListener("keydown", onKey);
+		// Capture phase: the tour hears its keys before anything on the page (a node, the drawer) acts on them.
+		window.addEventListener("keydown", onKey, true);
+		return () => window.removeEventListener("keydown", onKey, true);
 	}, [controller, drawerOpen, onExit]);
 
 	const play = t(state.playing ? "guide.pause" : "guide.play", {}, lang);

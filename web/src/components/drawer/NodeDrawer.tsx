@@ -10,6 +10,8 @@ import type { Revision } from "../revisions/numbering";
 import { CodeExcerpt } from "./CodeExcerpt";
 
 export const DRAWER_WIDTH = 440;
+/** Below 640px: the bottom sheet's share of the viewport height (`max-sm:h-[62dvh]`). */
+export const SHEET_HEIGHT = 0.62;
 
 function NodeList({ ids, graph, onSelect, lang }: { ids: readonly string[]; graph: RepoGraph; onSelect: (nodeId: string) => void; lang: Lang }) {
 	if (!ids.length) return <p className="text-14 text-ink-3">{t("drawer.none", {}, lang)}</p>;

@@ -1,13 +1,13 @@
-import { ReactFlowProvider, useReactFlow } from "@xyflow/react";
+import { getViewportForBounds, ReactFlowProvider, useReactFlow } from "@xyflow/react";
 import { motion, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { buildGraph, NODE_WIDTH } from "../../lib/graph";
+import { buildGraph, NODE_HEIGHT, NODE_WIDTH } from "../../lib/graph";
 import type { Lang } from "../../lib/i18n";
 import type { Phase, RepoRun } from "../../lib/run";
 import { currentStep, useTour } from "../../lib/tour";
 import { useTheme } from "../../theme/theme";
 import { Banners } from "../banners/Banners";
-import { DRAWER_WIDTH, NodeDrawer } from "../drawer/NodeDrawer";
+import { DRAWER_WIDTH, NodeDrawer, SHEET_HEIGHT } from "../drawer/NodeDrawer";
 import { ErrorCard } from "../errors/ErrorCard";
 import { GeneralNotes } from "../notes/GeneralNotes";
 import { numberFindings, revisionMarks } from "../revisions/numbering";
@@ -15,7 +15,7 @@ import { Revisions } from "../revisions/Revisions";
 import { TitleBlock } from "../titleblock/TitleBlock";
 import { DetailCallout } from "../tour/DetailCallout";
 import { TourPanel } from "../tour/TourPanel";
-import { DrawingCanvas } from "./DrawingCanvas";
+import { DrawingCanvas, MIN_ZOOM } from "./DrawingCanvas";
 import { DrawingHeader } from "./DrawingHeader";
 
 const COMPACT = "(max-width: 639px)";
@@ -41,6 +41,14 @@ const TOUR_READY: readonly Phase[] = ["cached", "stale", "done", "partial"];
 const PAD_WIDE = { top: 216, right: 48, bottom: 208, left: 48 };
 const PAD_COMPACT = { top: 136, right: 16, bottom: 80, left: 16 };
 const TOUR_PANEL = 144;
+// A revision cloud and its △ numbers rise up to 35px above a card at the tour's 1.25 zoom (RepoNode).
+const MARKS_ABOVE = 32;
+
+/** How far to move a span so it lies inside [min, max]; a span longer than the room is centred in it. */
+function nudge(start: number, end: number, min: number, max: number): number {
+	if (end - start > max - min) return (min + max - start - end) / 2;
+	return start < min ? min - start : end > max ? max - end : 0;
+}
 
 /** `/tour/:owner/:repo`: the drawing and everything around it. The camera helpers need the React Flow provider. */
 export default function TourView(props: { owner: string; repo: string; run: RepoRun; lang: Lang; treeRef: string | null }) {
@@ -65,7 +73,10 @@ function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: 
 	const revisions = useMemo(() => (run.audit ? numberFindings(run.audit) : []), [run.audit]);
 	const marks = useMemo(() => (run.map && run.audit ? revisionMarks(revisions) : null), [run.map, run.audit, revisions]);
 	const [picked, setPicked] = useState<string | null>(null);
-	const [expanded, setExpanded] = useState<"revisions" | "titleblock" | null>(null);
+	// The revision table and the title block (its full block below 640px) are open or folded here, so folding them for
+	// the tour or the drawer happens in the same render that opens those, and the camera measures the folded layout.
+	const [revisionsOpen, setRevisionsOpen] = useState(!compact);
+	const [titleOpen, setTitleOpen] = useState(false);
 	const selected = (picked && graph?.nodes.find((node) => node.id === picked)) || null;
 	const step = currentStep(run.map, tour);
 	// The drawer's neighborhood wins over the tour step: a node clicked mid-tour shows its own up- and downstream.
@@ -82,32 +93,48 @@ function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: 
 	const canvas = useRef<HTMLDivElement>(null);
 	const column = useRef<HTMLDivElement>(null);
 	const side = useRef<HTMLDivElement>(null);
-	const [overlay, setOverlay] = useState({ left: 0, right: 0 });
-	useLayoutEffect(() => {
+	const measureOverlay = useCallback(() => {
 		const top = canvas.current?.getBoundingClientRect().top ?? 0;
 		const bottomOf = (element: HTMLElement | null) => {
 			const last = element?.lastElementChild;
 			return last ? Math.ceil(last.getBoundingClientRect().bottom - top) : 0;
 		};
-		const next = { left: bottomOf(column.current), right: bottomOf(side.current) };
+		return { left: bottomOf(column.current), right: bottomOf(side.current) };
+	}, []);
+	const [overlay, setOverlay] = useState({ left: 0, right: 0 });
+	useLayoutEffect(() => {
+		const next = measureOverlay();
 		setOverlay((previous) => (previous.left === next.left && previous.right === next.right ? previous : next));
 	});
-	const padding = useMemo(() => {
-		const base = compact ? PAD_COMPACT : PAD_WIDE;
-		return { ...base, top: Math.max(base.top, overlay.left + 16, overlay.right + 16) };
-	}, [compact, overlay]);
+	const paddingFor = useCallback(
+		({ left, right }: { left: number; right: number }) => {
+			const base = compact ? PAD_COMPACT : PAD_WIDE;
+			return { ...base, top: Math.max(base.top, left + 16, right + 16) };
+		},
+		[compact],
+	);
+	const padding = useMemo(() => paddingFor(overlay), [paddingFor, overlay]);
 	const fitViewOptions = useMemo(() => ({ padding }), [padding]);
-	const tourPadding = useRef(padding);
-	tourPadding.current = {
-		...padding,
-		bottom: compact ? padding.bottom + TOUR_PANEL + 8 : Math.max(padding.bottom, TOUR_PANEL + 32),
-		right: padding.right + (selected && !compact ? DRAWER_WIDTH : 0),
+	// Measured when a step flies, not taken from the last render: entering the tour folds panels in that same commit.
+	const tourPadding = useRef(() => padding);
+	tourPadding.current = () => {
+		const now = paddingFor(measureOverlay());
+		return {
+			...now,
+			top: now.top + MARKS_ABOVE,
+			bottom: compact ? now.bottom + TOUR_PANEL + 8 : Math.max(now.bottom, TOUR_PANEL + 32),
+			right: now.right + (selected && !compact ? DRAWER_WIDTH : 0),
+		};
 	};
 
-	// Each step flies the camera to its focus group: smooth, 720ms, straight there with reduced motion (V1-05).
+	// Each step flies the camera to its focus group: smooth, 720ms, straight there with reduced motion (V1-05). The
+	// target is computed here and set at once: React Flow 13 queues `fitView()` and reads its options from the store a
+	// frame later, by which time folding the panels has changed the `fitViewOptions` prop and replaced them.
 	useEffect(() => {
-		if (!tour.active || !step) return;
-		void flow.fitView({ nodes: step.focusNodeIds.map((id) => ({ id })), padding: tourPadding.current, maxZoom: 1.25, duration: reducedMotion() ? 0 : 720, interpolate: "smooth", ease: easeInOutCubic });
+		if (!tour.active || !step || !canvas.current) return;
+		const { clientWidth: width, clientHeight: height } = canvas.current;
+		const target = getViewportForBounds(flow.getNodesBounds(step.focusNodeIds), width, height, MIN_ZOOM, 1.25, tourPadding.current());
+		void flow.setViewport(target, { duration: reducedMotion() ? 0 : 720, interpolate: "smooth", ease: easeInOutCubic });
 	}, [flow, tour.active, step]);
 
 	const exitTour = useCallback(() => {
@@ -115,54 +142,75 @@ function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: 
 		if (viewport) void flow.setViewport(viewport, { duration: reducedMotion() ? 0 : 480, interpolate: "smooth", ease: easeInOutCubic });
 	}, [controller, flow]);
 
-	// A rerun leaves the finished states: the tour closes and its 5-second clock stops.
+	// A rerun leaves the finished states: the tour closes, its 5-second clock stops and the camera goes back to where it was.
 	useEffect(() => {
-		if (tour.active && !TOUR_READY.includes(run.phase)) controller.exit();
-	}, [tour.active, run.phase, controller]);
+		if (tour.active && !TOUR_READY.includes(run.phase)) exitTour();
+	}, [tour.active, run.phase, exitTour]);
 
-	/** Opens a node's drawer. Mid-tour it pauses autoplay and stops the camera where it is (Rauno: interrupt at once). */
+	const reveal = useRef<string | null>(null);
+	/**
+	 * Opens a node's drawer, from the drawing, a chip in the drawer or a revision. Mid-tour it pauses autoplay and stops
+	 * the camera where it is (Rauno: interrupt at once). Below 640px the expanded panels fold to make room for the sheet.
+	 */
 	const select = useCallback(
 		(nodeId: string | null) => {
 			if (nodeId && tour.active) {
 				controller.nodeClick();
 				void flow.setViewport(flow.getViewport());
 			}
+			if (nodeId && compact) {
+				setRevisionsOpen(false);
+				setTitleOpen(false);
+			}
+			reveal.current = nodeId;
 			setPicked(nodeId);
-			const node = nodeId && graph?.nodes.find((candidate) => candidate.id === nodeId);
-			if (!node || compact || !canvas.current) return;
-			// 6.6: slide the node out from under the drawer, keeping the zoom.
-			const { x, y, zoom } = flow.getViewport();
-			const limit = canvas.current.clientWidth - DRAWER_WIDTH - 24;
-			const right = (node.position.x + NODE_WIDTH) * zoom + x;
-			const shift = Math.min(right - limit, node.position.x * zoom + x - 24);
-			if (shift > 0) void flow.setViewport({ x: x - shift, y, zoom }, { duration: reducedMotion() ? 0 : 260 });
 		},
-		[tour.active, controller, flow, graph, compact],
+		[tour.active, controller, flow, compact],
 	);
+
+	// 6.6: once the drawer and the folded panels are laid out, a picked node that is not wholly in sight slides in,
+	// keeping the zoom: beside the 440px drawer or above the bottom sheet, below the overlays at the top.
+	useLayoutEffect(() => {
+		const nodeId = reveal.current;
+		reveal.current = null;
+		const node = nodeId && graph?.nodes.find((candidate) => candidate.id === nodeId);
+		if (!node || !canvas.current) return;
+		const { clientWidth: width, clientHeight: height } = canvas.current;
+		// The left column (notes, and the revision table below 640px) is what stays in view; on wide screens the drawer
+		// covers the revision table and the title block.
+		const below = measureOverlay().left;
+		const room = compact
+			? { left: 16, right: width - 16, top: below + 8, bottom: height - innerHeight * SHEET_HEIGHT - 8 }
+			: { left: 24, right: width - DRAWER_WIDTH - 24, top: below + 16, bottom: height - (tour.active ? TOUR_PANEL + 32 : 24) };
+		const { x, y, zoom } = flow.getViewport();
+		const dx = nudge(node.position.x * zoom + x, (node.position.x + NODE_WIDTH) * zoom + x, room.left, room.right);
+		const dy = nudge(node.position.y * zoom + y, (node.position.y + NODE_HEIGHT) * zoom + y, room.top, room.bottom);
+		if (dx || dy) void flow.setViewport({ x: x + dx, y: y + dy, zoom }, { duration: reducedMotion() ? 0 : 260 });
+	});
 
 	const startTour = useCallback(() => {
 		setPicked(null);
+		if (compact) {
+			setRevisionsOpen(false);
+			setTitleOpen(false);
+		}
 		controller.enter(flow.getViewport());
-	}, [controller, flow]);
+	}, [controller, flow, compact]);
 
 	const repoMeta = run.analysis?.repo ?? run.scout?.repo ?? null;
-	// Below 640px the tour panel and the bottom sheet need the room: expanded panels fold away when either opens, and
-	// what sits under the sheet (zoom controls, title row) steps aside while it is open.
-	// The revision table and the title block also take turns there: opening one folds the other.
-	const crowded = compact && (tour.active || selected !== null);
+	// Below 640px the revision table and the title block take turns: opening one folds the other. What sits under the
+	// bottom sheet (zoom controls, title row) steps aside while it is open; the zoom controls also give way to the
+	// expanded title block, which covers them.
 	const sheetOpen = compact && selected !== null;
-	const revisionTable = (
-		<Revisions
-			run={run}
-			revisions={revisions}
-			repo={repoMeta}
-			lang={lang}
-			compact={compact}
-			collapse={crowded || (compact && expanded === "titleblock")}
-			onExpand={() => setExpanded("revisions")}
-			onOpenNode={graph ? select : null}
-		/>
-	);
+	const openRevisions = (open: boolean) => {
+		setRevisionsOpen(open);
+		if (open && compact) setTitleOpen(false);
+	};
+	const openTitle = (open: boolean) => {
+		setTitleOpen(open);
+		if (open && compact) setRevisionsOpen(false);
+	};
+	const revisionTable = <Revisions run={run} revisions={revisions} repo={repoMeta} lang={lang} open={revisionsOpen} onOpenChange={openRevisions} onOpenNode={graph ? select : null} />;
 
 	return (
 		<main className="flex h-[calc(100dvh-48px)] flex-col">
@@ -181,7 +229,7 @@ function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: 
 							onSelect={select}
 							fitViewOptions={fitViewOptions}
 							marks={marks}
-							controlsHidden={tour.active || sheetOpen}
+							controlsHidden={tour.active || sheetOpen || (compact && titleOpen)}
 							controlsClassName="max-sm:!mb-[72px]"
 						/>
 					</motion.div>
@@ -203,7 +251,7 @@ function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: 
 				)}
 				{!sheetOpen && (
 					<div data-overlay className="pointer-events-none absolute right-4 bottom-4 max-sm:bottom-5 max-sm:left-4">
-						<TitleBlock run={run} owner={owner} repo={repo} lang={lang} collapse={crowded || (compact && expanded === "revisions")} onExpand={() => setExpanded("titleblock")} />
+						<TitleBlock run={run} owner={owner} repo={repo} lang={lang} open={titleOpen} onOpenChange={openTitle} />
 					</div>
 				)}
 				{tour.active && !sheetOpen && (

@@ -10,7 +10,7 @@ import { RepoNode, type CanvasNode } from "./RepoNode";
 
 const NODE_TYPES = { repo: RepoNode };
 const EDGE_TYPES = { repo: RepoEdge };
-const MIN_ZOOM = 0.25;
+export const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 2;
 
 export type Focus = Pick<Neighborhood, "nodeIds" | "edgeIds">;
