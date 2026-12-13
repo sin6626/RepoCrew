@@ -159,7 +159,7 @@
 		- `VITE_MS_PROJECT_SLUG=test pnpm -C web build` 产出的 `dist/index.html` 含 `/u.js` 和 `data-project="test"`；`pnpm -C web dev` 的页面不含。
 	- 延后实测：G-B 在 ASI:One 实发消息验 V1-07；G-C 验 `/ms/build` 显示 `Connected · live`。
 
-- [ ] **M9** `[Main]` 前端逻辑层（受保护核心，原 T15 加 MF8）
+- [x] **M9** `[Main]` 前端逻辑层（受保护核心，原 T15 加 MF8）
 	- 范围：`web/src/lib/` 下的 `api.ts`、`useRunEvents.ts`、`run.ts`、`route.ts`、`repoInput.ts`、`errors.ts`、`graph.ts`、`tour.ts`、`links.ts`、`agents.ts`（重新生成）、`i18n.ts` 及其测试；`web/src/i18n/en.ts`；`web/scripts/check-i18n.ts`；`web/src/App.tsx`（不带样式的占位，用于消费者冒烟）。
 	- 内容：
 		- `api.ts`：封装 PRD 5.4 的网页接口；开发环境打印每次调用的状态码、方法、URL、参数、请求头和响应体，生产构建不打印。
