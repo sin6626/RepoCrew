@@ -113,7 +113,7 @@
 		- 经 `fake_llm.py` 端到端产出一份通过校验的 `map` 和 `audit`，以及一次 `localize`。
 	- 延后实测（G-A）：用 `pallets/flask` 的真实快照各跑一次真实 `Architect` 和 `Auditor`。
 
-- [ ] **M5** `[Main]` 四进程编排与事件日志（原 T08）
+- [x] **M5** `[Main]` 四进程编排与事件日志（原 T08）
 	- 范围：`agents/repocrew/coordinator.py`、`scout.py`、`architect.py`、`auditor.py` 的进程入口，`agents/tests/`。
 	- 内容：4 个进程按 profile 监听端口，`RulesBasedResolver` 指向 `127.0.0.1`。`Coordinator` 先调 `Scout`，再并行调 `Architect` 和 `Auditor`，每次调用外包 `asyncio.wait_for`（10、12、10 秒）。事件日志 `seq` 从 0 开始，run 结束后保留 10 分钟。专家发言模板做 4 语。`stage: "run"` 的终态事件带 `runStatus` 和 `analysis`。实现 `partial` 与 `failed`。收集 `Analysis.excerpts` 并去重。`localize` 运行的 `Scout` 记为 `skipped`。
 	- 离线验收：
