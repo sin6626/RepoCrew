@@ -1,0 +1,229 @@
+import re
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from pathlib import PurePosixPath
+from typing import Generic, TypeVar
+
+from repocrew.lang import language_ok
+from repocrew.models import (
+	ArchitectureMap,
+	AuditReport,
+	ErrorCode,
+	Excerpt,
+	FileRef,
+	Lang,
+	RepoSnapshot,
+)
+
+Localized = TypeVar("Localized", ArchitectureMap, AuditReport)
+
+_URL = re.compile(r"(?:https?://|www\.)\S+", re.IGNORECASE)
+_CODE_FENCE = re.compile(r"```.*?(?:```|$)", re.DOTALL)
+_SPACES = re.compile(r"[ \t]{2,}")
+_LOCALIZED_FIELDS = {
+	"nodes": ("label", "summary"),
+	"edges": ("label",),
+	"tour": ("title", "narration"),
+	"findings": ("title", "detail"),
+}
+
+
+class InvalidOutput(Exception):
+	code: ErrorCode = "llm_invalid_output"
+
+	def __init__(self, reason: str, retryable: bool = False):
+		super().__init__(reason)
+		self.retryable = retryable
+
+
+@dataclass(frozen=True)
+class Repaired(Generic[Localized]):
+	value: Localized
+	notes: list[str] = field(default_factory=list)
+
+
+def sanitize_text(text: str) -> str:
+	text = _CODE_FENCE.sub("", text)
+	text = _URL.sub("", text)
+	return _SPACES.sub(" ", text).strip()
+
+
+def localized_texts(value: ArchitectureMap | AuditReport) -> dict[str, str]:
+	data = value.dict()
+	texts = {"headline": data["headline"]}
+	for collection, names in _LOCALIZED_FIELDS.items():
+		for index, item in enumerate(data.get(collection, [])):
+			for name in names:
+				texts[f"{collection}.{index}.{name}"] = item[name]
+	return texts
+
+
+def with_texts(value: Localized, texts: dict[str, str]) -> Localized:
+	if texts.keys() != localized_texts(value).keys():
+		raise InvalidOutput("localized keys differ from the source structure", retryable=True)
+	data = value.dict()
+	for path, text in texts.items():
+		*parents, leaf = path.split(".")
+		target = data
+		for part in parents:
+			target = target[int(part)] if isinstance(target, list) else target[part]
+		target[leaf] = text
+	return type(value).parse_obj(data)
+
+
+def localize(source: Localized, texts: dict[str, str], lang: Lang) -> Localized:
+	return _clean_texts(with_texts(source, texts), lang)
+
+
+def repair_map(value: ArchitectureMap, snapshot: RepoSnapshot, lang: Lang) -> Repaired[ArchitectureMap]:
+	value = _clean_texts(value, lang)
+	_require_unique("node", [node.id for node in value.nodes])
+	_require_unique("edge", [edge.id for edge in value.edges])
+	notes: list[str] = []
+	refs = _RefChecker(snapshot, notes)
+
+	nodes = [node.copy(update={"files": refs.repair(node.files, f"node {node.id}")}) for node in value.nodes]
+	edges = [edge.copy(update={"evidence": refs.repair(edge.evidence, f"edge {edge.id}")}) for edge in value.edges]
+
+	for node in nodes:
+		if not node.files:
+			notes.append(f"step 2: dropped node {node.id}, no valid files left")
+	nodes = [node for node in nodes if node.files]
+	first_file = {node.id: node.files[0] for node in nodes}
+
+	kept_edges = []
+	for edge in edges:
+		if edge.source not in first_file or edge.target not in first_file:
+			notes.append(f"step 3: dropped edge {edge.id}, it points at a missing node")
+			continue
+		if not edge.evidence:
+			notes.append(f"step 3: edge {edge.id} evidence backfilled from node {edge.source}")
+			edge = edge.copy(update={"evidence": [first_file[edge.source]]})
+		kept_edges.append(edge)
+	edges = kept_edges
+	edge_ids = {edge.id for edge in edges}
+
+	tour = []
+	for step in value.tour:
+		focus_nodes = [node_id for node_id in step.focusNodeIds if node_id in first_file]
+		focus_edges = [edge_id for edge_id in step.focusEdgeIds if edge_id in edge_ids]
+		if (focus_nodes, focus_edges) != (step.focusNodeIds, step.focusEdgeIds):
+			notes.append(f"step 4: tour step {step.index} dropped stale focus ids")
+		if not focus_nodes:
+			raise InvalidOutput(f"tour step {step.index} has no focus node left")
+		tour.append(step.copy(update={"focusNodeIds": focus_nodes, "focusEdgeIds": focus_edges}))
+
+	repaired = value.copy(update={"nodes": nodes, "edges": edges, "tour": tour})
+	_check_map_counts(repaired, snapshot.coverage.keptFiles)
+	return Repaired(repaired, notes)
+
+
+def repair_audit(value: AuditReport, snapshot: RepoSnapshot, lang: Lang) -> Repaired[AuditReport]:
+	value = _clean_texts(value, lang)
+	_require_unique("finding", [finding.id for finding in value.findings])
+	notes: list[str] = []
+	refs = _RefChecker(snapshot, notes)
+
+	findings = [
+		finding.copy(update={"evidence": refs.repair(finding.evidence, f"finding {finding.id}"), "nodeIds": []})
+		for finding in value.findings
+	]
+	for finding in findings:
+		if not finding.evidence:
+			notes.append(f"step 2: dropped finding {finding.id}, no valid evidence left")
+	findings = [finding for finding in findings if finding.evidence]
+
+	types = {finding.type for finding in findings}
+	if not 3 <= len(findings) <= 6 or types != {"highlight", "risk"}:
+		raise InvalidOutput(f"audit needs 3 to 6 findings with at least one highlight and one risk, got {len(findings)}")
+	return Repaired(value.copy(update={"findings": findings}), notes)
+
+
+def backfill_node_ids(audit: AuditReport, map_: ArchitectureMap) -> AuditReport:
+	node_files = {node.id: [ref.path for ref in node.files] for node in map_.nodes}
+	findings = [
+		finding.copy(update={"nodeIds": _matching_nodes([ref.path for ref in finding.evidence], node_files)})
+		for finding in audit.findings
+	]
+	return audit.copy(update={"findings": findings})
+
+
+def cited_paths(map_: ArchitectureMap, audit: AuditReport | None) -> set[str]:
+	refs = [ref for node in map_.nodes for ref in node.files]
+	refs += [ref for edge in map_.edges for ref in edge.evidence]
+	if audit:
+		refs += [ref for finding in audit.findings for ref in finding.evidence]
+	return {ref.path for ref in refs}
+
+
+def _matching_nodes(evidence: list[str], node_files: dict[str, list[str]]) -> list[str]:
+	exact = [node_id for node_id, files in node_files.items() if set(files) & set(evidence)]
+	if exact:
+		return exact
+	best, matches = 0, []
+	for node_id, files in node_files.items():
+		depth = max(_shared_dirs(path, file) for path in evidence for file in files)
+		if depth > best:
+			best, matches = depth, [node_id]
+		elif depth == best and depth > 0:
+			matches.append(node_id)
+	return matches
+
+
+def _shared_dirs(a: str, b: str) -> int:
+	depth = 0
+	for left, right in zip(PurePosixPath(a).parent.parts, PurePosixPath(b).parent.parts):
+		if left != right:
+			break
+		depth += 1
+	return depth
+
+
+class _RefChecker:
+	def __init__(self, snapshot: RepoSnapshot, notes: list[str]):
+		self.citable = set(snapshot.citablePaths)
+		self.excerpts: dict[str, list[Excerpt]] = {}
+		for excerpt in snapshot.excerpts:
+			self.excerpts.setdefault(excerpt.path, []).append(excerpt)
+		self.notes = notes
+
+	def repair(self, refs: Iterable[FileRef], owner: str) -> list[FileRef]:
+		kept = []
+		for ref in refs:
+			if ref.path not in self.citable:
+				self.notes.append(f"step 1: {owner} dropped uncitable path {ref.path}")
+				continue
+			if (ref.startLine is not None or ref.endLine is not None) and not self._inside_excerpt(ref):
+				self.notes.append(f"step 1: {owner} lost line numbers on {ref.path}")
+				ref = FileRef(path=ref.path)
+			kept.append(ref)
+		return kept
+
+	def _inside_excerpt(self, ref: FileRef) -> bool:
+		start = ref.startLine if ref.startLine is not None else ref.endLine
+		end = ref.endLine if ref.endLine is not None else start
+		return 1 <= start <= end and any(
+			excerpt.startLine <= start and end <= excerpt.endLine for excerpt in self.excerpts.get(ref.path, [])
+		)
+
+
+def _clean_texts(value: Localized, lang: Lang) -> Localized:
+	texts = {path: sanitize_text(text) for path, text in localized_texts(value).items()}
+	if not language_ok(texts.values(), lang):
+		raise InvalidOutput(f"output language does not match {lang}", retryable=True)
+	return with_texts(value, texts)
+
+
+def _require_unique(kind: str, ids: list[str]) -> None:
+	if len(ids) != len(set(ids)):
+		raise InvalidOutput(f"duplicate {kind} ids", retryable=True)
+
+
+def _check_map_counts(value: ArchitectureMap, kept_files: int) -> None:
+	min_nodes, min_edges = (3, 2) if kept_files < 15 else (5, 4)
+	if not min_nodes <= len(value.nodes) <= 10:
+		raise InvalidOutput(f"map needs {min_nodes} to 10 nodes, got {len(value.nodes)}")
+	if not min_edges <= len(value.edges) <= 24:
+		raise InvalidOutput(f"map needs {min_edges} to 24 edges, got {len(value.edges)}")
+	if sorted(step.index for step in value.tour) != [1, 2, 3, 4, 5]:
+		raise InvalidOutput("tour needs exactly 5 steps numbered 1 to 5")

@@ -1,0 +1,132 @@
+{
+	"response": {
+		"analysis": null,
+		"runId": "run_fixture_llm_invalid_output",
+		"stale": null,
+		"error": null,
+		"retryAfterSec": null
+	},
+	"events": [
+		{
+			"runId": "run_fixture_llm_invalid_output",
+			"seq": 0,
+			"stage": "run",
+			"agentAddress": "agent1qv336wy809lh9zfll9ax6n233nzktcea3zuqhhl3r5th457ezzwy7mm98gp",
+			"status": "started",
+			"line": null,
+			"elapsedMs": 0,
+			"model": null,
+			"error": null,
+			"result": null,
+			"runStatus": null,
+			"analysis": null
+		},
+		{
+			"runId": "run_fixture_llm_invalid_output",
+			"seq": 1,
+			"stage": "scout",
+			"agentAddress": "agent1qtmj5n03utrvvndlvaxc94cq6nh49almwp648hvgxkldz3a6vedes3f0d45",
+			"status": "started",
+			"line": "Reading `pallets/flask@49943b5` from GitHub.",
+			"elapsedMs": 40,
+			"model": null,
+			"error": null,
+			"result": null,
+			"runStatus": null,
+			"analysis": null
+		},
+		{
+			"runId": "run_fixture_llm_invalid_output",
+			"seq": 2,
+			"stage": "scout",
+			"agentAddress": "agent1qtmj5n03utrvvndlvaxc94cq6nh49almwp648hvgxkldz3a6vedes3f0d45",
+			"status": "done",
+			"line": "Read `pallets/flask@49943b5`: 236 files, Python 100%, entry `src/flask/cli.py`.",
+			"elapsedMs": 3910,
+			"model": null,
+			"error": null,
+			"result": {
+				"repo": {
+					"owner": "pallets",
+					"name": "flask",
+					"fullName": "pallets/flask",
+					"commitSha": "49943b5a94413a530761350f04e896f76e8d620e",
+					"defaultBranch": "main",
+					"description": "The Python micro framework for building web applications.",
+					"stars": 74616
+				},
+				"languages": {
+					"Python": 567577,
+					"HTML": 405,
+					"Shell": 193,
+					"CSS": 18
+				},
+				"coverage": {
+					"totalFiles": 236,
+					"keptFiles": 236,
+					"excerptFiles": 14,
+					"treeTruncated": false
+				},
+				"fetchedAt": "2026-12-13T10:00:00Z"
+			},
+			"runStatus": null,
+			"analysis": null
+		},
+		{
+			"runId": "run_fixture_llm_invalid_output",
+			"seq": 3,
+			"stage": "architect",
+			"agentAddress": "agent1qt6m55s6qpmrt2w76qh42p8dlylhkp2lz3dl793k4nlhr3m7fk7qxwhe9nf",
+			"status": "started",
+			"line": null,
+			"elapsedMs": 3930,
+			"model": "asi1-mini",
+			"error": null,
+			"result": null,
+			"runStatus": null,
+			"analysis": null
+		},
+		{
+			"runId": "run_fixture_llm_invalid_output",
+			"seq": 4,
+			"stage": "auditor",
+			"agentAddress": "agent1qfasnr4vk3wyu0kj7qzgm5h8978yyfw20k5umz0kqv540qc503y4gdnfjq3",
+			"status": "started",
+			"line": null,
+			"elapsedMs": 3930,
+			"model": "asi1-mini",
+			"error": null,
+			"result": null,
+			"runStatus": null,
+			"analysis": null
+		},
+		{
+			"runId": "run_fixture_llm_invalid_output",
+			"seq": 5,
+			"stage": "architect",
+			"agentAddress": "agent1qt6m55s6qpmrt2w76qh42p8dlylhkp2lz3dl793k4nlhr3m7fk7qxwhe9nf",
+			"status": "failed",
+			"line": "The map failed validation twice: tour step 3 lost all focus nodes.",
+			"elapsedMs": 14210,
+			"model": null,
+			"error": "llm_invalid_output",
+			"result": null,
+			"runStatus": null,
+			"analysis": null
+		},
+		{
+			"runId": "run_fixture_llm_invalid_output",
+			"seq": 6,
+			"stage": "run",
+			"agentAddress": "agent1qv336wy809lh9zfll9ax6n233nzktcea3zuqhhl3r5th457ezzwy7mm98gp",
+			"status": "failed",
+			"line": null,
+			"elapsedMs": 14230,
+			"model": null,
+			"error": "llm_invalid_output",
+			"result": null,
+			"runStatus": "failed",
+			"analysis": null
+		}
+	]
+}

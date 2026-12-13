@@ -1,0 +1,67 @@
+{
+	"response": {
+		"analysis": null,
+		"runId": "run_fixture_repo_no_code",
+		"stale": null,
+		"error": null,
+		"retryAfterSec": null
+	},
+	"events": [
+		{
+			"runId": "run_fixture_repo_no_code",
+			"seq": 0,
+			"stage": "run",
+			"agentAddress": "agent1qv336wy809lh9zfll9ax6n233nzktcea3zuqhhl3r5th457ezzwy7mm98gp",
+			"status": "started",
+			"line": null,
+			"elapsedMs": 0,
+			"model": null,
+			"error": null,
+			"result": null,
+			"runStatus": null,
+			"analysis": null
+		},
+		{
+			"runId": "run_fixture_repo_no_code",
+			"seq": 1,
+			"stage": "scout",
+			"agentAddress": "agent1qtmj5n03utrvvndlvaxc94cq6nh49almwp648hvgxkldz3a6vedes3f0d45",
+			"status": "started",
+			"line": "Reading `sindresorhus/awesome@5f6d9ff` from GitHub.",
+			"elapsedMs": 40,
+			"model": null,
+			"error": null,
+			"result": null,
+			"runStatus": null,
+			"analysis": null
+		},
+		{
+			"runId": "run_fixture_repo_no_code",
+			"seq": 2,
+			"stage": "scout",
+			"agentAddress": "agent1qtmj5n03utrvvndlvaxc94cq6nh49almwp648hvgxkldz3a6vedes3f0d45",
+			"status": "failed",
+			"line": "No analyzable source: 0 code files among 3 kept files.",
+			"elapsedMs": 1210,
+			"model": null,
+			"error": "repo_no_code",
+			"result": null,
+			"runStatus": null,
+			"analysis": null
+		},
+		{
+			"runId": "run_fixture_repo_no_code",
+			"seq": 3,
+			"stage": "run",
+			"agentAddress": "agent1qv336wy809lh9zfll9ax6n233nzktcea3zuqhhl3r5th457ezzwy7mm98gp",
+			"status": "failed",
+			"line": null,
+			"elapsedMs": 1230,
+			"model": null,
+			"error": "repo_no_code",
+			"result": null,
+			"runStatus": "failed",
+			"analysis": null
+		}
+	]
+}

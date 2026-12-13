@@ -1,0 +1,67 @@
+{
+	"response": {
+		"analysis": null,
+		"runId": "run_fixture_agent_timeout",
+		"stale": null,
+		"error": null,
+		"retryAfterSec": null
+	},
+	"events": [
+		{
+			"runId": "run_fixture_agent_timeout",
+			"seq": 0,
+			"stage": "run",
+			"agentAddress": "agent1qv336wy809lh9zfll9ax6n233nzktcea3zuqhhl3r5th457ezzwy7mm98gp",
+			"status": "started",
+			"line": null,
+			"elapsedMs": 0,
+			"model": null,
+			"error": null,
+			"result": null,
+			"runStatus": null,
+			"analysis": null
+		},
+		{
+			"runId": "run_fixture_agent_timeout",
+			"seq": 1,
+			"stage": "scout",
+			"agentAddress": "agent1qtmj5n03utrvvndlvaxc94cq6nh49almwp648hvgxkldz3a6vedes3f0d45",
+			"status": "started",
+			"line": "Reading `pallets/flask@49943b5` from GitHub.",
+			"elapsedMs": 40,
+			"model": null,
+			"error": null,
+			"result": null,
+			"runStatus": null,
+			"analysis": null
+		},
+		{
+			"runId": "run_fixture_agent_timeout",
+			"seq": 2,
+			"stage": "scout",
+			"agentAddress": "agent1qtmj5n03utrvvndlvaxc94cq6nh49almwp648hvgxkldz3a6vedes3f0d45",
+			"status": "timeout",
+			"line": null,
+			"elapsedMs": 10040,
+			"model": null,
+			"error": "agent_timeout",
+			"result": null,
+			"runStatus": null,
+			"analysis": null
+		},
+		{
+			"runId": "run_fixture_agent_timeout",
+			"seq": 3,
+			"stage": "run",
+			"agentAddress": "agent1qv336wy809lh9zfll9ax6n233nzktcea3zuqhhl3r5th457ezzwy7mm98gp",
+			"status": "failed",
+			"line": null,
+			"elapsedMs": 10060,
+			"model": null,
+			"error": "agent_timeout",
+			"result": null,
+			"runStatus": "failed",
+			"analysis": null
+		}
+	]
+}

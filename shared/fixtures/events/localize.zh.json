@@ -1,0 +1,1612 @@
+[
+	{
+		"runId": "run_fixture_flask_localize_zh",
+		"seq": 0,
+		"stage": "run",
+		"agentAddress": "agent1qv336wy809lh9zfll9ax6n233nzktcea3zuqhhl3r5th457ezzwy7mm98gp",
+		"status": "started",
+		"line": null,
+		"elapsedMs": 0,
+		"model": null,
+		"error": null,
+		"result": null,
+		"runStatus": null,
+		"analysis": null
+	},
+	{
+		"runId": "run_fixture_flask_localize_zh",
+		"seq": 1,
+		"stage": "scout",
+		"agentAddress": "agent1qtmj5n03utrvvndlvaxc94cq6nh49almwp648hvgxkldz3a6vedes3f0d45",
+		"status": "skipped",
+		"line": null,
+		"elapsedMs": 0,
+		"model": null,
+		"error": null,
+		"result": null,
+		"runStatus": null,
+		"analysis": null
+	},
+	{
+		"runId": "run_fixture_flask_localize_zh",
+		"seq": 2,
+		"stage": "architect",
+		"agentAddress": "agent1qt6m55s6qpmrt2w76qh42p8dlylhkp2lz3dl793k4nlhr3m7fk7qxwhe9nf",
+		"status": "started",
+		"line": "正在把系统图翻译成中文。",
+		"elapsedMs": 10,
+		"model": "asi1-mini",
+		"error": null,
+		"result": null,
+		"runStatus": null,
+		"analysis": null
+	},
+	{
+		"runId": "run_fixture_flask_localize_zh",
+		"seq": 3,
+		"stage": "auditor",
+		"agentAddress": "agent1qfasnr4vk3wyu0kj7qzgm5h8978yyfw20k5umz0kqv540qc503y4gdnfjq3",
+		"status": "started",
+		"line": "正在把评审意见翻译成中文。",
+		"elapsedMs": 10,
+		"model": "asi1-mini",
+		"error": null,
+		"result": null,
+		"runStatus": null,
+		"analysis": null
+	},
+	{
+		"runId": "run_fixture_flask_localize_zh",
+		"seq": 4,
+		"stage": "auditor",
+		"agentAddress": "agent1qfasnr4vk3wyu0kj7qzgm5h8978yyfw20k5umz0kqv540qc503y4gdnfjq3",
+		"status": "done",
+		"line": "评审已翻译：6 条发现。",
+		"elapsedMs": 2870,
+		"model": "asi1-mini",
+		"error": null,
+		"result": {
+			"headline": "sans-IO 核心很干净，但一个超大的应用模块和隐式的全局对象拖了后腿。",
+			"findings": [
+				{
+					"id": "f1",
+					"type": "highlight",
+					"category": "structure",
+					"severity": null,
+					"nodeIds": [
+						"app"
+					],
+					"title": "sans-IO 核心便于测试",
+					"detail": "路由和配置放在 `sansio/app.py`，不含任何 WSGI 代码。`app.py` 里的 WSGI 层很薄，可以替换。",
+					"evidence": [
+						{
+							"path": "src/flask/sansio/app.py",
+							"startLine": 60,
+							"endLine": 62
+						}
+					]
+				},
+				{
+					"id": "f2",
+					"type": "highlight",
+					"category": "maintainability",
+					"severity": null,
+					"nodeIds": [
+						"context"
+					],
+					"title": "上下文变量基于 contextvars",
+					"detail": "`globals.py` 把 `request` 和 `g` 绑定到 `ContextVar`，线程和异步任务都能正确隔离。",
+					"evidence": [
+						{
+							"path": "src/flask/globals.py",
+							"startLine": 40,
+							"endLine": 40
+						}
+					]
+				},
+				{
+					"id": "f3",
+					"type": "highlight",
+					"category": "structure",
+					"severity": null,
+					"nodeIds": [
+						"json"
+					],
+					"title": "带标签的 JSON 保留会话类型",
+					"detail": "`json/tag.py` 会编码元组、字节和日期时间，会话读回来时类型不变。",
+					"evidence": [
+						{
+							"path": "src/flask/json/tag.py",
+							"startLine": null,
+							"endLine": null
+						}
+					]
+				},
+				{
+					"id": "f4",
+					"type": "risk",
+					"category": "coupling",
+					"severity": "high",
+					"nodeIds": [
+						"app"
+					],
+					"title": "app.py 是 1686 行的枢纽",
+					"detail": "请求分发、错误处理、模板钩子和 WSGI 入口全在一个模块里。改动这里会影响每一个请求。",
+					"evidence": [
+						{
+							"path": "src/flask/app.py",
+							"startLine": null,
+							"endLine": null
+						}
+					]
+				},
+				{
+					"id": "f5",
+					"type": "risk",
+					"category": "security",
+					"severity": "medium",
+					"nodeIds": [
+						"app",
+						"sessions"
+					],
+					"title": "会话安全取决于 SECRET_KEY",
+					"detail": "没有 `SECRET_KEY` 时，`get_signing_serializer` 返回 `None`，会话会悄悄变成空会话。",
+					"evidence": [
+						{
+							"path": "src/flask/sessions.py",
+							"startLine": 303,
+							"endLine": 308
+						},
+						{
+							"path": "src/flask/app.py",
+							"startLine": null,
+							"endLine": null
+						}
+					]
+				},
+				{
+					"id": "f6",
+					"type": "risk",
+					"category": "maintainability",
+					"severity": "low",
+					"nodeIds": [
+						"context"
+					],
+					"title": "全局代理隐藏了依赖",
+					"detail": "读取 `request` 或 `g` 的代码依赖一个活跃的上下文，函数签名里却看不出来。",
+					"evidence": [
+						{
+							"path": "src/flask/globals.py",
+							"startLine": 48,
+							"endLine": 48
+						}
+					]
+				}
+			]
+		},
+		"runStatus": null,
+		"analysis": null
+	},
+	{
+		"runId": "run_fixture_flask_localize_zh",
+		"seq": 5,
+		"stage": "architect",
+		"agentAddress": "agent1qt6m55s6qpmrt2w76qh42p8dlylhkp2lz3dl793k4nlhr3m7fk7qxwhe9nf",
+		"status": "done",
+		"line": "系统图已翻译：10 个模块，24 条数据流。",
+		"elapsedMs": 3420,
+		"model": "asi1-mini",
+		"error": null,
+		"result": {
+			"headline": "Flask 是一个 WSGI 微框架：sans-IO 核心外面包一层很薄的 WSGI，每个请求一个上下文，会话、JSON 和模板都可以替换。",
+			"nodes": [
+				{
+					"id": "cli",
+					"kind": "entry",
+					"label": "CLI 加载器",
+					"summary": "`flask` 命令负责找到你的应用对象并启动它。启动前它还会加载 `.env` 文件。",
+					"files": [
+						{
+							"path": "src/flask/cli.py",
+							"startLine": 41,
+							"endLine": 44
+						}
+					]
+				},
+				{
+					"id": "app",
+					"kind": "service",
+					"label": "Flask 应用",
+					"summary": "把路由、配置和扩展串起来的中心对象。`Flask` 在 sans-IO 的 `App` 核心上加了 WSGI 入口。",
+					"files": [
+						{
+							"path": "src/flask/app.py",
+							"startLine": 108,
+							"endLine": 110
+						},
+						{
+							"path": "src/flask/sansio/app.py",
+							"startLine": 60,
+							"endLine": 62
+						}
+					]
+				},
+				{
+					"id": "scaffold",
+					"kind": "service",
+					"label": "Scaffold 基类",
+					"summary": "应用和蓝图共用的基类。它保存路由、错误处理器，以及模板和静态文件目录。",
+					"files": [
+						{
+							"path": "src/flask/sansio/scaffold.py",
+							"startLine": 52,
+							"endLine": 54
+						}
+					]
+				},
+				{
+					"id": "blueprints",
+					"kind": "api",
+					"label": "蓝图",
+					"summary": "可复用的路由集合，先把注册步骤记下来。注册蓝图时，应用再逐条回放这些步骤。",
+					"files": [
+						{
+							"path": "src/flask/blueprints.py",
+							"startLine": 18,
+							"endLine": 20
+						},
+						{
+							"path": "src/flask/sansio/blueprints.py",
+							"startLine": 224,
+							"endLine": 232
+						}
+					]
+				},
+				{
+					"id": "context",
+					"kind": "service",
+					"label": "应用与请求上下文",
+					"summary": "每个请求推入一个上下文，存进 `ContextVar`。`request`、`g` 这些全局对象都从这里读取。",
+					"files": [
+						{
+							"path": "src/flask/ctx.py",
+							"startLine": 416,
+							"endLine": 422
+						},
+						{
+							"path": "src/flask/globals.py",
+							"startLine": 40,
+							"endLine": 40
+						}
+					]
+				},
+				{
+					"id": "wrappers",
+					"kind": "api",
+					"label": "请求与响应",
+					"summary": "Flask 对 Werkzeug 请求和响应对象的子类。它们加上了 JSON 辅助方法和应用级限制。",
+					"files": [
+						{
+							"path": "src/flask/wrappers.py",
+							"startLine": 18,
+							"endLine": 20
+						}
+					]
+				},
+				{
+					"id": "sessions",
+					"kind": "data",
+					"label": "Cookie 会话",
+					"summary": "用 `itsdangerous` 把会话数据签名后写进 Cookie。没有 `SECRET_KEY` 时只能得到空会话。",
+					"files": [
+						{
+							"path": "src/flask/sessions.py",
+							"startLine": 284,
+							"endLine": 288
+						}
+					]
+				},
+				{
+					"id": "templating",
+					"kind": "ui",
+					"label": "Jinja 模板",
+					"summary": "通过感知应用的 Jinja 环境渲染模板。各个蓝图的模板目录由同一个加载器统一查找。",
+					"files": [
+						{
+							"path": "src/flask/templating.py",
+							"startLine": 136,
+							"endLine": 150
+						}
+					]
+				},
+				{
+					"id": "json",
+					"kind": "service",
+					"label": "JSON 提供器",
+					"summary": "可替换的 JSON 序列化层，`jsonify`、请求解析和会话都用它。",
+					"files": [
+						{
+							"path": "src/flask/json/provider.py",
+							"startLine": 124,
+							"endLine": 128
+						}
+					]
+				},
+				{
+					"id": "config",
+					"kind": "config",
+					"label": "配置",
+					"summary": "继承自 dict 的配置对象，可以从文件、对象和环境变量加载设置。",
+					"files": [
+						{
+							"path": "src/flask/config.py",
+							"startLine": 102,
+							"endLine": 108
+						}
+					]
+				}
+			],
+			"edges": [
+				{
+					"id": "e01",
+					"from": "cli",
+					"to": "app",
+					"kind": "calls",
+					"label": "查找并启动应用",
+					"evidence": [
+						{
+							"path": "src/flask/cli.py",
+							"startLine": 41,
+							"endLine": 53
+						}
+					]
+				},
+				{
+					"id": "e02",
+					"from": "cli",
+					"to": "config",
+					"kind": "reads",
+					"label": "启动前加载 .env",
+					"evidence": [
+						{
+							"path": "src/flask/cli.py",
+							"startLine": null,
+							"endLine": null
+						}
+					]
+				},
+				{
+					"id": "e03",
+					"from": "app",
+					"to": "scaffold",
+					"kind": "imports",
+					"label": "继承路由注册表",
+					"evidence": [
+						{
+							"path": "src/flask/sansio/app.py",
+							"startLine": 60,
+							"endLine": 60
+						}
+					]
+				},
+				{
+					"id": "e04",
+					"from": "app",
+					"to": "config",
+					"kind": "reads",
+					"label": "构建 app.config",
+					"evidence": [
+						{
+							"path": "src/flask/sansio/app.py",
+							"startLine": null,
+							"endLine": null
+						}
+					]
+				},
+				{
+					"id": "e05",
+					"from": "app",
+					"to": "context",
+					"kind": "calls",
+					"label": "每个请求推入上下文",
+					"evidence": [
+						{
+							"path": "src/flask/app.py",
+							"startLine": null,
+							"endLine": null
+						}
+					]
+				},
+				{
+					"id": "e06",
+					"from": "app",
+					"to": "wrappers",
+					"kind": "calls",
+					"label": "生成 Response 对象",
+					"evidence": [
+						{
+							"path": "src/flask/app.py",
+							"startLine": null,
+							"endLine": null
+						}
+					]
+				},
+				{
+					"id": "e07",
+					"from": "app",
+					"to": "sessions",
+					"kind": "calls",
+					"label": "打开并保存会话",
+					"evidence": [
+						{
+							"path": "src/flask/app.py",
+							"startLine": null,
+							"endLine": null
+						}
+					]
+				},
+				{
+					"id": "e08",
+					"from": "app",
+					"to": "templating",
+					"kind": "calls",
+					"label": "创建 Jinja 环境",
+					"evidence": [
+						{
+							"path": "src/flask/app.py",
+							"startLine": null,
+							"endLine": null
+						}
+					]
+				},
+				{
+					"id": "e09",
+					"from": "app",
+					"to": "json",
+					"kind": "calls",
+					"label": "实例化 app.json",
+					"evidence": [
+						{
+							"path": "src/flask/sansio/app.py",
+							"startLine": null,
+							"endLine": null
+						}
+					]
+				},
+				{
+					"id": "e10",
+					"from": "app",
+					"to": "blueprints",
+					"kind": "calls",
+					"label": "注册蓝图",
+					"evidence": [
+						{
+							"path": "src/flask/sansio/app.py",
+							"startLine": null,
+							"endLine": null
+						}
+					]
+				},
+				{
+					"id": "e11",
+					"from": "blueprints",
+					"to": "scaffold",
+					"kind": "imports",
+					"label": "继承路由注册表",
+					"evidence": [
+						{
+							"path": "src/flask/sansio/blueprints.py",
+							"startLine": null,
+							"endLine": null
+						}
+					]
+				},
+				{
+					"id": "e12",
+					"from": "blueprints",
+					"to": "app",
+					"kind": "writes",
+					"label": "回放延迟的注册步骤",
+					"evidence": [
+						{
+							"path": "src/flask/sansio/blueprints.py",
+							"startLine": 224,
+							"endLine": 232
+						}
+					]
+				},
+				{
+					"id": "e13",
+					"from": "context",
+					"to": "wrappers",
+					"kind": "reads",
+					"label": "绑定 request 对象",
+					"evidence": [
+						{
+							"path": "src/flask/ctx.py",
+							"startLine": 416,
+							"endLine": 422
+						}
+					]
+				},
+				{
+					"id": "e14",
+					"from": "context",
+					"to": "sessions",
+					"kind": "reads",
+					"label": "按需加载会话",
+					"evidence": [
+						{
+							"path": "src/flask/ctx.py",
+							"startLine": 387,
+							"endLine": 389
+						}
+					]
+				},
+				{
+					"id": "e15",
+					"from": "context",
+					"to": "app",
+					"kind": "reads",
+					"label": "暴露 current_app",
+					"evidence": [
+						{
+							"path": "src/flask/globals.py",
+							"startLine": 45,
+							"endLine": 45
+						}
+					]
+				},
+				{
+					"id": "e16",
+					"from": "templating",
+					"to": "context",
+					"kind": "reads",
+					"label": "注入 request、g 和 session",
+					"evidence": [
+						{
+							"path": "src/flask/templating.py",
+							"startLine": 136,
+							"endLine": 150
+						}
+					]
+				},
+				{
+					"id": "e17",
+					"from": "templating",
+					"to": "wrappers",
+					"kind": "renders",
+					"label": "流式返回模板响应",
+					"evidence": [
+						{
+							"path": "src/flask/templating.py",
+							"startLine": null,
+							"endLine": null
+						}
+					]
+				},
+				{
+					"id": "e18",
+					"from": "sessions",
+					"to": "json",
+					"kind": "calls",
+					"label": "序列化带标签的 JSON",
+					"evidence": [
+						{
+							"path": "src/flask/sessions.py",
+							"startLine": 303,
+							"endLine": 308
+						}
+					]
+				},
+				{
+					"id": "e19",
+					"from": "wrappers",
+					"to": "json",
+					"kind": "calls",
+					"label": "解析请求中的 JSON",
+					"evidence": [
+						{
+							"path": "src/flask/wrappers.py",
+							"startLine": 18,
+							"endLine": 18
+						}
+					]
+				},
+				{
+					"id": "e20",
+					"from": "json",
+					"to": "wrappers",
+					"kind": "renders",
+					"label": "生成 JSON 响应",
+					"evidence": [
+						{
+							"path": "src/flask/json/provider.py",
+							"startLine": null,
+							"endLine": null
+						}
+					]
+				},
+				{
+					"id": "e21",
+					"from": "sessions",
+					"to": "config",
+					"kind": "reads",
+					"label": "读取 SECRET_KEY",
+					"evidence": [
+						{
+							"path": "src/flask/sessions.py",
+							"startLine": 309,
+							"endLine": 309
+						}
+					]
+				},
+				{
+					"id": "e22",
+					"from": "scaffold",
+					"to": "templating",
+					"kind": "reads",
+					"label": "设置模板目录",
+					"evidence": [
+						{
+							"path": "src/flask/sansio/scaffold.py",
+							"startLine": 61,
+							"endLine": 61
+						}
+					]
+				},
+				{
+					"id": "e23",
+					"from": "blueprints",
+					"to": "cli",
+					"kind": "emits",
+					"label": "添加蓝图命令",
+					"evidence": [
+						{
+							"path": "src/flask/blueprints.py",
+							"startLine": 49,
+							"endLine": 49
+						}
+					]
+				},
+				{
+					"id": "e24",
+					"from": "app",
+					"to": "cli",
+					"kind": "emits",
+					"label": "暴露 app.cli 命令组",
+					"evidence": [
+						{
+							"path": "src/flask/app.py",
+							"startLine": null,
+							"endLine": null
+						}
+					]
+				}
+			],
+			"tour": [
+				{
+					"index": 1,
+					"title": "从 CLI 开始",
+					"narration": "执行 `flask run` 时先进入 CLI 加载器。它找到你的 `Flask` 对象，再把控制权交给应用。",
+					"focusNodeIds": [
+						"cli",
+						"app"
+					],
+					"focusEdgeIds": [
+						"e01"
+					]
+				},
+				{
+					"index": 2,
+					"title": "一个核心，两层结构",
+					"narration": "`Flask` 继承 sans-IO 的 `App`，`App` 又继承 `Scaffold`。蓝图共用同一个基类，所以两边的路由写法一样。",
+					"focusNodeIds": [
+						"app",
+						"scaffold",
+						"blueprints"
+					],
+					"focusEdgeIds": [
+						"e03",
+						"e10",
+						"e11"
+					]
+				},
+				{
+					"index": 3,
+					"title": "每个请求一个上下文",
+					"narration": "每来一个请求，应用就把上下文推入 `ContextVar`。`request` 和 `g` 从这里读取，处理函数不用层层传参。",
+					"focusNodeIds": [
+						"context",
+						"wrappers"
+					],
+					"focusEdgeIds": [
+						"e05",
+						"e13"
+					]
+				},
+				{
+					"index": 4,
+					"title": "会话建立在 JSON 之上",
+					"narration": "Cookie 会话用应用密钥给数据签名。序列化走带标签的 JSON 提供器，和 `jsonify` 用的是同一个。",
+					"focusNodeIds": [
+						"sessions",
+						"json"
+					],
+					"focusEdgeIds": [
+						"e18",
+						"e20"
+					]
+				},
+				{
+					"index": 5,
+					"title": "模板与配置",
+					"narration": "Jinja 渲染时从上下文里取 `request`、`g` 和 `session`。从文件和环境变量加载的配置决定了这一切的行为。",
+					"focusNodeIds": [
+						"templating",
+						"config"
+					],
+					"focusEdgeIds": [
+						"e08",
+						"e04"
+					]
+				}
+			]
+		},
+		"runStatus": null,
+		"analysis": null
+	},
+	{
+		"runId": "run_fixture_flask_localize_zh",
+		"seq": 6,
+		"stage": "run",
+		"agentAddress": "agent1qv336wy809lh9zfll9ax6n233nzktcea3zuqhhl3r5th457ezzwy7mm98gp",
+		"status": "done",
+		"line": null,
+		"elapsedMs": 3440,
+		"model": null,
+		"error": null,
+		"result": null,
+		"runStatus": "done",
+		"analysis": {
+			"runId": "run_fixture_flask_localize_zh",
+			"status": "done",
+			"repo": {
+				"owner": "pallets",
+				"name": "flask",
+				"fullName": "pallets/flask",
+				"commitSha": "49943b5a94413a530761350f04e896f76e8d620e",
+				"defaultBranch": "main",
+				"description": "The Python micro framework for building web applications.",
+				"stars": 74616
+			},
+			"lang": "zh",
+			"baseLang": "en",
+			"scout": {
+				"repo": {
+					"owner": "pallets",
+					"name": "flask",
+					"fullName": "pallets/flask",
+					"commitSha": "49943b5a94413a530761350f04e896f76e8d620e",
+					"defaultBranch": "main",
+					"description": "The Python micro framework for building web applications.",
+					"stars": 74616
+				},
+				"languages": {
+					"Python": 567577,
+					"HTML": 405,
+					"Shell": 193,
+					"CSS": 18
+				},
+				"coverage": {
+					"totalFiles": 236,
+					"keptFiles": 236,
+					"excerptFiles": 14,
+					"treeTruncated": false
+				},
+				"fetchedAt": "2026-12-13T10:00:00Z"
+			},
+			"map": {
+				"headline": "Flask 是一个 WSGI 微框架：sans-IO 核心外面包一层很薄的 WSGI，每个请求一个上下文，会话、JSON 和模板都可以替换。",
+				"nodes": [
+					{
+						"id": "cli",
+						"kind": "entry",
+						"label": "CLI 加载器",
+						"summary": "`flask` 命令负责找到你的应用对象并启动它。启动前它还会加载 `.env` 文件。",
+						"files": [
+							{
+								"path": "src/flask/cli.py",
+								"startLine": 41,
+								"endLine": 44
+							}
+						]
+					},
+					{
+						"id": "app",
+						"kind": "service",
+						"label": "Flask 应用",
+						"summary": "把路由、配置和扩展串起来的中心对象。`Flask` 在 sans-IO 的 `App` 核心上加了 WSGI 入口。",
+						"files": [
+							{
+								"path": "src/flask/app.py",
+								"startLine": 108,
+								"endLine": 110
+							},
+							{
+								"path": "src/flask/sansio/app.py",
+								"startLine": 60,
+								"endLine": 62
+							}
+						]
+					},
+					{
+						"id": "scaffold",
+						"kind": "service",
+						"label": "Scaffold 基类",
+						"summary": "应用和蓝图共用的基类。它保存路由、错误处理器，以及模板和静态文件目录。",
+						"files": [
+							{
+								"path": "src/flask/sansio/scaffold.py",
+								"startLine": 52,
+								"endLine": 54
+							}
+						]
+					},
+					{
+						"id": "blueprints",
+						"kind": "api",
+						"label": "蓝图",
+						"summary": "可复用的路由集合，先把注册步骤记下来。注册蓝图时，应用再逐条回放这些步骤。",
+						"files": [
+							{
+								"path": "src/flask/blueprints.py",
+								"startLine": 18,
+								"endLine": 20
+							},
+							{
+								"path": "src/flask/sansio/blueprints.py",
+								"startLine": 224,
+								"endLine": 232
+							}
+						]
+					},
+					{
+						"id": "context",
+						"kind": "service",
+						"label": "应用与请求上下文",
+						"summary": "每个请求推入一个上下文，存进 `ContextVar`。`request`、`g` 这些全局对象都从这里读取。",
+						"files": [
+							{
+								"path": "src/flask/ctx.py",
+								"startLine": 416,
+								"endLine": 422
+							},
+							{
+								"path": "src/flask/globals.py",
+								"startLine": 40,
+								"endLine": 40
+							}
+						]
+					},
+					{
+						"id": "wrappers",
+						"kind": "api",
+						"label": "请求与响应",
+						"summary": "Flask 对 Werkzeug 请求和响应对象的子类。它们加上了 JSON 辅助方法和应用级限制。",
+						"files": [
+							{
+								"path": "src/flask/wrappers.py",
+								"startLine": 18,
+								"endLine": 20
+							}
+						]
+					},
+					{
+						"id": "sessions",
+						"kind": "data",
+						"label": "Cookie 会话",
+						"summary": "用 `itsdangerous` 把会话数据签名后写进 Cookie。没有 `SECRET_KEY` 时只能得到空会话。",
+						"files": [
+							{
+								"path": "src/flask/sessions.py",
+								"startLine": 284,
+								"endLine": 288
+							}
+						]
+					},
+					{
+						"id": "templating",
+						"kind": "ui",
+						"label": "Jinja 模板",
+						"summary": "通过感知应用的 Jinja 环境渲染模板。各个蓝图的模板目录由同一个加载器统一查找。",
+						"files": [
+							{
+								"path": "src/flask/templating.py",
+								"startLine": 136,
+								"endLine": 150
+							}
+						]
+					},
+					{
+						"id": "json",
+						"kind": "service",
+						"label": "JSON 提供器",
+						"summary": "可替换的 JSON 序列化层，`jsonify`、请求解析和会话都用它。",
+						"files": [
+							{
+								"path": "src/flask/json/provider.py",
+								"startLine": 124,
+								"endLine": 128
+							}
+						]
+					},
+					{
+						"id": "config",
+						"kind": "config",
+						"label": "配置",
+						"summary": "继承自 dict 的配置对象，可以从文件、对象和环境变量加载设置。",
+						"files": [
+							{
+								"path": "src/flask/config.py",
+								"startLine": 102,
+								"endLine": 108
+							}
+						]
+					}
+				],
+				"edges": [
+					{
+						"id": "e01",
+						"from": "cli",
+						"to": "app",
+						"kind": "calls",
+						"label": "查找并启动应用",
+						"evidence": [
+							{
+								"path": "src/flask/cli.py",
+								"startLine": 41,
+								"endLine": 53
+							}
+						]
+					},
+					{
+						"id": "e02",
+						"from": "cli",
+						"to": "config",
+						"kind": "reads",
+						"label": "启动前加载 .env",
+						"evidence": [
+							{
+								"path": "src/flask/cli.py",
+								"startLine": null,
+								"endLine": null
+							}
+						]
+					},
+					{
+						"id": "e03",
+						"from": "app",
+						"to": "scaffold",
+						"kind": "imports",
+						"label": "继承路由注册表",
+						"evidence": [
+							{
+								"path": "src/flask/sansio/app.py",
+								"startLine": 60,
+								"endLine": 60
+							}
+						]
+					},
+					{
+						"id": "e04",
+						"from": "app",
+						"to": "config",
+						"kind": "reads",
+						"label": "构建 app.config",
+						"evidence": [
+							{
+								"path": "src/flask/sansio/app.py",
+								"startLine": null,
+								"endLine": null
+							}
+						]
+					},
+					{
+						"id": "e05",
+						"from": "app",
+						"to": "context",
+						"kind": "calls",
+						"label": "每个请求推入上下文",
+						"evidence": [
+							{
+								"path": "src/flask/app.py",
+								"startLine": null,
+								"endLine": null
+							}
+						]
+					},
+					{
+						"id": "e06",
+						"from": "app",
+						"to": "wrappers",
+						"kind": "calls",
+						"label": "生成 Response 对象",
+						"evidence": [
+							{
+								"path": "src/flask/app.py",
+								"startLine": null,
+								"endLine": null
+							}
+						]
+					},
+					{
+						"id": "e07",
+						"from": "app",
+						"to": "sessions",
+						"kind": "calls",
+						"label": "打开并保存会话",
+						"evidence": [
+							{
+								"path": "src/flask/app.py",
+								"startLine": null,
+								"endLine": null
+							}
+						]
+					},
+					{
+						"id": "e08",
+						"from": "app",
+						"to": "templating",
+						"kind": "calls",
+						"label": "创建 Jinja 环境",
+						"evidence": [
+							{
+								"path": "src/flask/app.py",
+								"startLine": null,
+								"endLine": null
+							}
+						]
+					},
+					{
+						"id": "e09",
+						"from": "app",
+						"to": "json",
+						"kind": "calls",
+						"label": "实例化 app.json",
+						"evidence": [
+							{
+								"path": "src/flask/sansio/app.py",
+								"startLine": null,
+								"endLine": null
+							}
+						]
+					},
+					{
+						"id": "e10",
+						"from": "app",
+						"to": "blueprints",
+						"kind": "calls",
+						"label": "注册蓝图",
+						"evidence": [
+							{
+								"path": "src/flask/sansio/app.py",
+								"startLine": null,
+								"endLine": null
+							}
+						]
+					},
+					{
+						"id": "e11",
+						"from": "blueprints",
+						"to": "scaffold",
+						"kind": "imports",
+						"label": "继承路由注册表",
+						"evidence": [
+							{
+								"path": "src/flask/sansio/blueprints.py",
+								"startLine": null,
+								"endLine": null
+							}
+						]
+					},
+					{
+						"id": "e12",
+						"from": "blueprints",
+						"to": "app",
+						"kind": "writes",
+						"label": "回放延迟的注册步骤",
+						"evidence": [
+							{
+								"path": "src/flask/sansio/blueprints.py",
+								"startLine": 224,
+								"endLine": 232
+							}
+						]
+					},
+					{
+						"id": "e13",
+						"from": "context",
+						"to": "wrappers",
+						"kind": "reads",
+						"label": "绑定 request 对象",
+						"evidence": [
+							{
+								"path": "src/flask/ctx.py",
+								"startLine": 416,
+								"endLine": 422
+							}
+						]
+					},
+					{
+						"id": "e14",
+						"from": "context",
+						"to": "sessions",
+						"kind": "reads",
+						"label": "按需加载会话",
+						"evidence": [
+							{
+								"path": "src/flask/ctx.py",
+								"startLine": 387,
+								"endLine": 389
+							}
+						]
+					},
+					{
+						"id": "e15",
+						"from": "context",
+						"to": "app",
+						"kind": "reads",
+						"label": "暴露 current_app",
+						"evidence": [
+							{
+								"path": "src/flask/globals.py",
+								"startLine": 45,
+								"endLine": 45
+							}
+						]
+					},
+					{
+						"id": "e16",
+						"from": "templating",
+						"to": "context",
+						"kind": "reads",
+						"label": "注入 request、g 和 session",
+						"evidence": [
+							{
+								"path": "src/flask/templating.py",
+								"startLine": 136,
+								"endLine": 150
+							}
+						]
+					},
+					{
+						"id": "e17",
+						"from": "templating",
+						"to": "wrappers",
+						"kind": "renders",
+						"label": "流式返回模板响应",
+						"evidence": [
+							{
+								"path": "src/flask/templating.py",
+								"startLine": null,
+								"endLine": null
+							}
+						]
+					},
+					{
+						"id": "e18",
+						"from": "sessions",
+						"to": "json",
+						"kind": "calls",
+						"label": "序列化带标签的 JSON",
+						"evidence": [
+							{
+								"path": "src/flask/sessions.py",
+								"startLine": 303,
+								"endLine": 308
+							}
+						]
+					},
+					{
+						"id": "e19",
+						"from": "wrappers",
+						"to": "json",
+						"kind": "calls",
+						"label": "解析请求中的 JSON",
+						"evidence": [
+							{
+								"path": "src/flask/wrappers.py",
+								"startLine": 18,
+								"endLine": 18
+							}
+						]
+					},
+					{
+						"id": "e20",
+						"from": "json",
+						"to": "wrappers",
+						"kind": "renders",
+						"label": "生成 JSON 响应",
+						"evidence": [
+							{
+								"path": "src/flask/json/provider.py",
+								"startLine": null,
+								"endLine": null
+							}
+						]
+					},
+					{
+						"id": "e21",
+						"from": "sessions",
+						"to": "config",
+						"kind": "reads",
+						"label": "读取 SECRET_KEY",
+						"evidence": [
+							{
+								"path": "src/flask/sessions.py",
+								"startLine": 309,
+								"endLine": 309
+							}
+						]
+					},
+					{
+						"id": "e22",
+						"from": "scaffold",
+						"to": "templating",
+						"kind": "reads",
+						"label": "设置模板目录",
+						"evidence": [
+							{
+								"path": "src/flask/sansio/scaffold.py",
+								"startLine": 61,
+								"endLine": 61
+							}
+						]
+					},
+					{
+						"id": "e23",
+						"from": "blueprints",
+						"to": "cli",
+						"kind": "emits",
+						"label": "添加蓝图命令",
+						"evidence": [
+							{
+								"path": "src/flask/blueprints.py",
+								"startLine": 49,
+								"endLine": 49
+							}
+						]
+					},
+					{
+						"id": "e24",
+						"from": "app",
+						"to": "cli",
+						"kind": "emits",
+						"label": "暴露 app.cli 命令组",
+						"evidence": [
+							{
+								"path": "src/flask/app.py",
+								"startLine": null,
+								"endLine": null
+							}
+						]
+					}
+				],
+				"tour": [
+					{
+						"index": 1,
+						"title": "从 CLI 开始",
+						"narration": "执行 `flask run` 时先进入 CLI 加载器。它找到你的 `Flask` 对象，再把控制权交给应用。",
+						"focusNodeIds": [
+							"cli",
+							"app"
+						],
+						"focusEdgeIds": [
+							"e01"
+						]
+					},
+					{
+						"index": 2,
+						"title": "一个核心，两层结构",
+						"narration": "`Flask` 继承 sans-IO 的 `App`，`App` 又继承 `Scaffold`。蓝图共用同一个基类，所以两边的路由写法一样。",
+						"focusNodeIds": [
+							"app",
+							"scaffold",
+							"blueprints"
+						],
+						"focusEdgeIds": [
+							"e03",
+							"e10",
+							"e11"
+						]
+					},
+					{
+						"index": 3,
+						"title": "每个请求一个上下文",
+						"narration": "每来一个请求，应用就把上下文推入 `ContextVar`。`request` 和 `g` 从这里读取，处理函数不用层层传参。",
+						"focusNodeIds": [
+							"context",
+							"wrappers"
+						],
+						"focusEdgeIds": [
+							"e05",
+							"e13"
+						]
+					},
+					{
+						"index": 4,
+						"title": "会话建立在 JSON 之上",
+						"narration": "Cookie 会话用应用密钥给数据签名。序列化走带标签的 JSON 提供器，和 `jsonify` 用的是同一个。",
+						"focusNodeIds": [
+							"sessions",
+							"json"
+						],
+						"focusEdgeIds": [
+							"e18",
+							"e20"
+						]
+					},
+					{
+						"index": 5,
+						"title": "模板与配置",
+						"narration": "Jinja 渲染时从上下文里取 `request`、`g` 和 `session`。从文件和环境变量加载的配置决定了这一切的行为。",
+						"focusNodeIds": [
+							"templating",
+							"config"
+						],
+						"focusEdgeIds": [
+							"e08",
+							"e04"
+						]
+					}
+				]
+			},
+			"audit": {
+				"headline": "sans-IO 核心很干净，但一个超大的应用模块和隐式的全局对象拖了后腿。",
+				"findings": [
+					{
+						"id": "f1",
+						"type": "highlight",
+						"category": "structure",
+						"severity": null,
+						"nodeIds": [
+							"app"
+						],
+						"title": "sans-IO 核心便于测试",
+						"detail": "路由和配置放在 `sansio/app.py`，不含任何 WSGI 代码。`app.py` 里的 WSGI 层很薄，可以替换。",
+						"evidence": [
+							{
+								"path": "src/flask/sansio/app.py",
+								"startLine": 60,
+								"endLine": 62
+							}
+						]
+					},
+					{
+						"id": "f2",
+						"type": "highlight",
+						"category": "maintainability",
+						"severity": null,
+						"nodeIds": [
+							"context"
+						],
+						"title": "上下文变量基于 contextvars",
+						"detail": "`globals.py` 把 `request` 和 `g` 绑定到 `ContextVar`，线程和异步任务都能正确隔离。",
+						"evidence": [
+							{
+								"path": "src/flask/globals.py",
+								"startLine": 40,
+								"endLine": 40
+							}
+						]
+					},
+					{
+						"id": "f3",
+						"type": "highlight",
+						"category": "structure",
+						"severity": null,
+						"nodeIds": [
+							"json"
+						],
+						"title": "带标签的 JSON 保留会话类型",
+						"detail": "`json/tag.py` 会编码元组、字节和日期时间，会话读回来时类型不变。",
+						"evidence": [
+							{
+								"path": "src/flask/json/tag.py",
+								"startLine": null,
+								"endLine": null
+							}
+						]
+					},
+					{
+						"id": "f4",
+						"type": "risk",
+						"category": "coupling",
+						"severity": "high",
+						"nodeIds": [
+							"app"
+						],
+						"title": "app.py 是 1686 行的枢纽",
+						"detail": "请求分发、错误处理、模板钩子和 WSGI 入口全在一个模块里。改动这里会影响每一个请求。",
+						"evidence": [
+							{
+								"path": "src/flask/app.py",
+								"startLine": null,
+								"endLine": null
+							}
+						]
+					},
+					{
+						"id": "f5",
+						"type": "risk",
+						"category": "security",
+						"severity": "medium",
+						"nodeIds": [
+							"app",
+							"sessions"
+						],
+						"title": "会话安全取决于 SECRET_KEY",
+						"detail": "没有 `SECRET_KEY` 时，`get_signing_serializer` 返回 `None`，会话会悄悄变成空会话。",
+						"evidence": [
+							{
+								"path": "src/flask/sessions.py",
+								"startLine": 303,
+								"endLine": 308
+							},
+							{
+								"path": "src/flask/app.py",
+								"startLine": null,
+								"endLine": null
+							}
+						]
+					},
+					{
+						"id": "f6",
+						"type": "risk",
+						"category": "maintainability",
+						"severity": "low",
+						"nodeIds": [
+							"context"
+						],
+						"title": "全局代理隐藏了依赖",
+						"detail": "读取 `request` 或 `g` 的代码依赖一个活跃的上下文，函数签名里却看不出来。",
+						"evidence": [
+							{
+								"path": "src/flask/globals.py",
+								"startLine": 48,
+								"endLine": 48
+							}
+						]
+					}
+				]
+			},
+			"excerpts": [
+				{
+					"path": "src/flask/cli.py",
+					"startLine": 37,
+					"endLine": 76,
+					"content": "class NoAppException(click.UsageError):\n    \"\"\"Raised if an application cannot be found or loaded.\"\"\"\n\n\ndef find_best_app(module: ModuleType) -> Flask:\n    \"\"\"Given a module instance this tries to find the best possible\n    application in the module or raises an exception.\n    \"\"\"\n    from . import Flask\n\n    # Search for the most common names first.\n    for attr_name in (\"app\", \"application\"):\n        app = getattr(module, attr_name, None)\n\n        if isinstance(app, Flask):\n            return app\n\n    # Otherwise find the only object that is a Flask instance.\n    matches = [v for v in module.__dict__.values() if isinstance(v, Flask)]\n\n    if len(matches) == 1:\n        return matches[0]\n    elif len(matches) > 1:\n        raise NoAppException(\n            \"Detected multiple Flask applications in module\"\n            f\" '{module.__name__}'. Use '{module.__name__}:name'\"\n            \" to specify the correct one.\"\n        )\n\n    # Search for app factory functions.\n    for attr_name in (\"create_app\", \"make_app\"):\n        app_factory = getattr(module, attr_name, None)\n\n        if inspect.isfunction(app_factory):\n            try:\n                app = app_factory()\n\n                if isinstance(app, Flask):\n                    return app\n            except TypeError as e:",
+					"reason": "entry"
+				},
+				{
+					"path": "src/flask/app.py",
+					"startLine": 104,
+					"endLine": 143,
+					"content": "\n    return update_wrapper(wrapper, f)  # type: ignore[return-value]\n\n\nclass Flask(App):\n    \"\"\"The flask object implements a WSGI application and acts as the central\n    object.  It is passed the name of the module or package of the\n    application.  Once it is created it will act as a central registry for\n    the view functions, the URL rules, template configuration and much more.\n\n    The name of the package is used to resolve resources from inside the\n    package or the folder the module is contained in depending on if the\n    package parameter resolves to an actual python package (a folder with\n    an :file:`__init__.py` file inside) or a standard module (just a ``.py`` file).\n\n    For more information about resource loading, see :func:`open_resource`.\n\n    Usually you create a :class:`Flask` instance in your main module or\n    in the :file:`__init__.py` file of your package like this::\n\n        from flask import Flask\n        app = Flask(__name__)\n\n    .. admonition:: About the First Parameter\n\n        The idea of the first parameter is to give Flask an idea of what\n        belongs to your application.  This name is used to find resources\n        on the filesystem, can be used by extensions to improve debugging\n        information and a lot more.\n\n        So it's important what you provide there.  If you are using a single\n        module, `__name__` is always the correct value.  If you however are\n        using a package, it's usually recommended to hardcode the name of\n        your package there.\n\n        For example if your application is defined in :file:`yourapplication/app.py`\n        you should create it with one of the two versions below::\n\n            app = Flask('yourapplication')\n            app = Flask(__name__.split('.')[0])",
+					"reason": "core"
+				},
+				{
+					"path": "src/flask/sansio/app.py",
+					"startLine": 56,
+					"endLine": 95,
+					"content": "\n    return timedelta(seconds=value)\n\n\nclass App(Scaffold):\n    \"\"\"The flask object implements a WSGI application and acts as the central\n    object.  It is passed the name of the module or package of the\n    application.  Once it is created it will act as a central registry for\n    the view functions, the URL rules, template configuration and much more.\n\n    The name of the package is used to resolve resources from inside the\n    package or the folder the module is contained in depending on if the\n    package parameter resolves to an actual python package (a folder with\n    an :file:`__init__.py` file inside) or a standard module (just a ``.py`` file).\n\n    For more information about resource loading, see :func:`open_resource`.\n\n    Usually you create a :class:`Flask` instance in your main module or\n    in the :file:`__init__.py` file of your package like this::\n\n        from flask import Flask\n        app = Flask(__name__)\n\n    .. admonition:: About the First Parameter\n\n        The idea of the first parameter is to give Flask an idea of what\n        belongs to your application.  This name is used to find resources\n        on the filesystem, can be used by extensions to improve debugging\n        information and a lot more.\n\n        So it's important what you provide there.  If you are using a single\n        module, `__name__` is always the correct value.  If you however are\n        using a package, it's usually recommended to hardcode the name of\n        your package there.\n\n        For example if your application is defined in :file:`yourapplication/app.py`\n        you should create it with one of the two versions below::\n\n            app = Flask('yourapplication')\n            app = Flask(__name__.split('.')[0])",
+					"reason": "core"
+				},
+				{
+					"path": "src/flask/sansio/scaffold.py",
+					"startLine": 48,
+					"endLine": 87,
+					"content": "\n    return t.cast(F, update_wrapper(wrapper_func, f))\n\n\nclass Scaffold:\n    \"\"\"Common behavior shared between :class:`~flask.Flask` and\n    :class:`~flask.blueprints.Blueprint`.\n\n    :param import_name: The import name of the module where this object\n        is defined. Usually :attr:`__name__` should be used.\n    :param static_folder: Path to a folder of static files to serve.\n        If this is set, a static route will be added.\n    :param static_url_path: URL prefix for the static route.\n    :param template_folder: Path to a folder containing template files.\n        for rendering. If this is set, a Jinja loader will be added.\n    :param root_path: The path that static, template, and resource files\n        are relative to. Typically not set, it is discovered based on\n        the ``import_name``.\n\n    .. versionadded:: 2.0\n    \"\"\"\n\n    cli: Group\n    name: str\n    _static_folder: str | None = None\n    _static_url_path: str | None = None\n\n    def __init__(\n        self,\n        import_name: str,\n        static_folder: str | os.PathLike[str] | None = None,\n        static_url_path: str | None = None,\n        template_folder: str | os.PathLike[str] | None = None,\n        root_path: str | None = None,\n    ):\n        #: The name of the package or module that this object belongs\n        #: to. Do not change this once it is set by the constructor.\n        self.import_name = import_name\n\n        self.static_folder = static_folder",
+					"reason": "core"
+				},
+				{
+					"path": "src/flask/blueprints.py",
+					"startLine": 14,
+					"endLine": 53,
+					"content": "if t.TYPE_CHECKING:  # pragma: no cover\n    from .wrappers import Response\n\n\nclass Blueprint(SansioBlueprint):\n    def __init__(\n        self,\n        name: str,\n        import_name: str,\n        static_folder: str | os.PathLike[str] | None = None,\n        static_url_path: str | None = None,\n        template_folder: str | os.PathLike[str] | None = None,\n        url_prefix: str | None = None,\n        subdomain: str | None = None,\n        url_defaults: dict[str, t.Any] | None = None,\n        root_path: str | None = None,\n        cli_group: str | None = _sentinel,  # type: ignore\n    ) -> None:\n        super().__init__(\n            name,\n            import_name,\n            static_folder,\n            static_url_path,\n            template_folder,\n            url_prefix,\n            subdomain,\n            url_defaults,\n            root_path,\n            cli_group,\n        )\n\n        #: The Click command group for registering CLI commands for this\n        #: object. The commands are available from the ``flask`` command\n        #: once the application has been discovered and blueprints have\n        #: been registered.\n        self.cli = AppGroup()\n\n        # Set the name of the Click group in case someone wants to add\n        # the app's commands to another CLI tool.\n        self.cli.name = self.name",
+					"reason": "core"
+				},
+				{
+					"path": "src/flask/sansio/blueprints.py",
+					"startLine": 220,
+					"endLine": 259,
+					"content": "                \" the blueprint are done before registering it.\"\n            )\n\n    @setupmethod\n    def record(self, func: DeferredSetupFunction) -> None:\n        \"\"\"Registers a function that is called when the blueprint is\n        registered on the application.  This function is called with the\n        state as argument as returned by the :meth:`make_setup_state`\n        method.\n        \"\"\"\n        self.deferred_functions.append(func)\n\n    @setupmethod\n    def record_once(self, func: DeferredSetupFunction) -> None:\n        \"\"\"Works like :meth:`record` but wraps the function in another\n        function that will ensure the function is only called once.  If the\n        blueprint is registered a second time on the application, the\n        function passed is not called.\n        \"\"\"\n\n        def wrapper(state: BlueprintSetupState) -> None:\n            if state.first_registration:\n                func(state)\n\n        self.record(update_wrapper(wrapper, func))\n\n    def make_setup_state(\n        self, app: App, options: dict[str, t.Any], first_registration: bool = False\n    ) -> BlueprintSetupState:\n        \"\"\"Creates an instance of :meth:`~flask.blueprints.BlueprintSetupState`\n        object that is later passed to the register callback functions.\n        Subclasses can override this to return a subclass of the setup state.\n        \"\"\"\n        return BlueprintSetupState(self, app, options, first_registration)\n\n    @setupmethod\n    def register_blueprint(self, blueprint: Blueprint, **options: t.Any) -> None:\n        \"\"\"Register a :class:`~flask.Blueprint` on this blueprint. Keyword\n        arguments passed to this method will override the defaults set\n        on the blueprint.",
+					"reason": "core"
+				},
+				{
+					"path": "src/flask/ctx.py",
+					"startLine": 383,
+					"endLine": 422,
+					"content": "        if self._request is None:\n            raise RuntimeError(\"There is no request in this context.\")\n\n        if self._session is None:\n            si = self.app.session_interface\n            self._session = si.open_session(self.app, self.request)\n\n            if self._session is None:\n                self._session = si.make_null_session(self.app)\n\n        return self._session\n\n    @property\n    def session(self) -> SessionMixin:\n        \"\"\"The session object associated with this context. Accessed through\n        :data:`.session`. Only available in request contexts, otherwise raises\n        :exc:`RuntimeError`. Accessing this sets :attr:`.SessionMixin.accessed`.\n        \"\"\"\n        session = self._get_session()\n        session.accessed = True\n        return session\n\n    def match_request(self) -> None:\n        \"\"\"Apply routing to the current request, storing either the matched\n        endpoint and args, or a routing exception.\n        \"\"\"\n        try:\n            result = self.url_adapter.match(return_rule=True)  # type: ignore[union-attr]\n        except HTTPException as e:\n            self._request.routing_exception = e  # type: ignore[union-attr]\n        else:\n            self._request.url_rule, self._request.view_args = result  # type: ignore[union-attr]\n\n    def push(self) -> None:\n        \"\"\"Push this context so that it is the active context. If this is a\n        request context, calls :meth:`match_request` to perform routing with\n        the context active.\n\n        Typically, this is not used directly. Instead, use a ``with`` block\n        to manage the context.",
+					"reason": "core"
+				},
+				{
+					"path": "src/flask/globals.py",
+					"startLine": 36,
+					"endLine": 75,
+					"content": "Attempted to use functionality that expected a current application to be set. To\nsolve this, set up an app context using 'with app.app_context()'. See the\ndocumentation on app context for more information.\\\n\"\"\"\n_cv_app: ContextVar[AppContext] = ContextVar(\"flask.app_ctx\")\napp_ctx: AppContextProxy = LocalProxy(  # type: ignore[assignment]\n    _cv_app, unbound_message=_no_app_msg\n)\ncurrent_app: FlaskProxy = LocalProxy(  # type: ignore[assignment]\n    _cv_app, \"app\", unbound_message=_no_app_msg\n)\ng: _AppCtxGlobalsProxy = LocalProxy(  # type: ignore[assignment]\n    _cv_app, \"g\", unbound_message=_no_app_msg\n)\n\n_no_req_msg = \"\"\"\\\nWorking outside of request context.\n\nAttempted to use functionality that expected an active HTTP request. See the\ndocumentation on request context for more information.\\\n\"\"\"\nrequest: RequestProxy = LocalProxy(  # type: ignore[assignment]\n    _cv_app, \"request\", unbound_message=_no_req_msg\n)\nsession: SessionMixinProxy = LocalProxy(  # type: ignore[assignment]\n    _cv_app, \"session\", unbound_message=_no_req_msg\n)\n\n\ndef __getattr__(name: str) -> t.Any:\n    import warnings\n\n    if name == \"request_ctx\":\n        warnings.warn(\n            \"'request_ctx' has merged with 'app_ctx', and will be removed\"\n            \" in Flask 4.0. Use 'app_ctx' instead.\",\n            DeprecationWarning,\n            stacklevel=2,\n        )\n        return app_ctx",
+					"reason": "core"
+				},
+				{
+					"path": "src/flask/wrappers.py",
+					"startLine": 14,
+					"endLine": 53,
+					"content": "if t.TYPE_CHECKING:  # pragma: no cover\n    from werkzeug.routing import Rule\n\n\nclass Request(RequestBase):\n    \"\"\"The request object used by default in Flask.  Remembers the\n    matched endpoint and view arguments.\n\n    It is what ends up as :class:`~flask.request`.  If you want to replace\n    the request object used you can subclass this and set\n    :attr:`~flask.Flask.request_class` to your subclass.\n\n    The request object is a :class:`~werkzeug.wrappers.Request` subclass and\n    provides all of the attributes Werkzeug defines plus a few Flask\n    specific ones.\n    \"\"\"\n\n    json_module: t.Any = json\n\n    #: The internal URL rule that matched the request.  This can be\n    #: useful to inspect which methods are allowed for the URL from\n    #: a before/after handler (``request.url_rule.methods``) etc.\n    #: Though if the request's method was invalid for the URL rule,\n    #: the valid list is available in ``routing_exception.valid_methods``\n    #: instead (an attribute of the Werkzeug exception\n    #: :exc:`~werkzeug.exceptions.MethodNotAllowed`)\n    #: because the request was never internally bound.\n    #:\n    #: .. versionadded:: 0.6\n    url_rule: Rule | None = None\n\n    #: A dict of view arguments that matched the request.  If an exception\n    #: happened when matching, this will be ``None``.\n    view_args: dict[str, t.Any] | None = None\n\n    #: If matching the URL failed, this is the exception that will be\n    #: raised / was raised as part of the request handling.  This is\n    #: usually a :exc:`~werkzeug.exceptions.NotFound` exception or\n    #: something similar.\n    routing_exception: HTTPException | None = None",
+					"reason": "core"
+				},
+				{
+					"path": "src/flask/sessions.py",
+					"startLine": 280,
+					"endLine": 319,
+					"content": "    \"\"\"\n    return hashlib.sha1(string)\n\n\nclass SecureCookieSessionInterface(SessionInterface):\n    \"\"\"The default session interface that stores sessions in signed cookies\n    through the :mod:`itsdangerous` module.\n    \"\"\"\n\n    #: the salt that should be applied on top of the secret key for the\n    #: signing of cookie based sessions.\n    salt = \"cookie-session\"\n    #: the hash function to use for the signature.  The default is sha1\n    digest_method = staticmethod(_lazy_sha1)\n    #: the name of the itsdangerous supported key derivation.  The default\n    #: is hmac.\n    key_derivation = \"hmac\"\n    #: A python serializer for the payload.  The default is a compact\n    #: JSON derived serializer with support for some extra Python types\n    #: such as datetime objects or tuples.\n    serializer = session_json_serializer\n    session_class = SecureCookieSession\n\n    def get_signing_serializer(self, app: Flask) -> URLSafeTimedSerializer | None:\n        if not app.secret_key:\n            return None\n\n        keys: list[str | bytes] = []\n\n        if fallbacks := app.config[\"SECRET_KEY_FALLBACKS\"]:\n            keys.extend(fallbacks)\n\n        keys.append(app.secret_key)  # itsdangerous expects current key at top\n        return URLSafeTimedSerializer(\n            keys,  # type: ignore[arg-type]\n            salt=self.salt,\n            serializer=self.serializer,\n            signer_kwargs={\n                \"key_derivation\": self.key_derivation,\n                \"digest_method\": self.digest_method,",
+					"reason": "core"
+				},
+				{
+					"path": "src/flask/templating.py",
+					"startLine": 132,
+					"endLine": 171,
+					"content": "    )\n    return rv\n\n\ndef render_template(\n    template_name_or_list: str | Template | list[str | Template],\n    **context: t.Any,\n) -> str:\n    \"\"\"Render a template by name with the given context.\n\n    :param template_name_or_list: The name of the template to render. If\n        a list is given, the first name to exist will be rendered.\n    :param context: The variables to make available in the template.\n    \"\"\"\n    ctx = app_ctx._get_current_object()\n    template = ctx.app.jinja_env.get_or_select_template(template_name_or_list)\n    return _render(ctx, template, context)\n\n\ndef render_template_string(source: str, **context: t.Any) -> str:\n    \"\"\"Render a template from the given source string with the given\n    context.\n\n    :param source: The source code of the template to render.\n    :param context: The variables to make available in the template.\n    \"\"\"\n    ctx = app_ctx._get_current_object()\n    template = ctx.app.jinja_env.from_string(source)\n    return _render(ctx, template, context)\n\n\ndef _stream(\n    ctx: AppContext, template: Template, context: dict[str, t.Any]\n) -> t.Iterator[str]:\n    app = ctx.app\n    app.update_template_context(ctx, context)\n    before_render_template.send(\n        app, _async_wrapper=app.ensure_sync, template=template, context=context\n    )\n",
+					"reason": "core"
+				},
+				{
+					"path": "src/flask/json/provider.py",
+					"startLine": 120,
+					"endLine": 159,
+					"content": "\n    raise TypeError(f\"Object of type {type(o).__name__} is not JSON serializable\")\n\n\nclass DefaultJSONProvider(JSONProvider):\n    \"\"\"Provide JSON operations using Python's built-in :mod:`json`\n    library. Serializes the following additional data types:\n\n    -   :class:`datetime.datetime` and :class:`datetime.date` are\n        serialized to :rfc:`822` strings. This is the same as the HTTP\n        date format.\n    -   :class:`uuid.UUID` is serialized to a string.\n    -   :class:`dataclasses.dataclass` is passed to\n        :func:`dataclasses.asdict`.\n    -   :class:`~markupsafe.Markup` (or any object with a ``__html__``\n        method) will call the ``__html__`` method to get a string.\n    \"\"\"\n\n    default: t.Callable[[t.Any], t.Any] = staticmethod(_default)\n    \"\"\"Apply this function to any object that :meth:`json.dumps` does\n    not know how to serialize. It should return a valid JSON type or\n    raise a ``TypeError``.\n    \"\"\"\n\n    ensure_ascii = True\n    \"\"\"Replace non-ASCII characters with escape sequences. This may be\n    more compatible with some clients, but can be disabled for better\n    performance and size.\n    \"\"\"\n\n    sort_keys = True\n    \"\"\"Sort the keys in any serialized dicts. This may be useful for\n    some caching situations, but can be disabled for better performance.\n    When enabled, keys must all be strings, they are not converted\n    before sorting.\n    \"\"\"\n\n    compact: bool | None = None\n    \"\"\"If ``True``, or ``None`` out of debug mode, the :meth:`response`\n    output will not add indentation, newlines, or spaces. If ``False``,",
+					"reason": "core"
+				},
+				{
+					"path": "src/flask/config.py",
+					"startLine": 98,
+					"endLine": 137,
+					"content": "    ) -> None:\n        super().__init__(defaults or {})\n        self.root_path = root_path\n\n    def from_envvar(self, variable_name: str, silent: bool = False) -> bool:\n        \"\"\"Loads a configuration from an environment variable pointing to\n        a configuration file.  This is basically just a shortcut with nicer\n        error messages for this line of code::\n\n            app.config.from_pyfile(os.environ['YOURAPPLICATION_SETTINGS'])\n\n        :param variable_name: name of the environment variable\n        :param silent: set to ``True`` if you want silent failure for missing\n                       files.\n        :return: ``True`` if the file was loaded successfully.\n        \"\"\"\n        rv = os.environ.get(variable_name)\n        if not rv:\n            if silent:\n                return False\n            raise RuntimeError(\n                f\"The environment variable {variable_name!r} is not set\"\n                \" and as such configuration could not be loaded. Set\"\n                \" this variable and make it point to a configuration\"\n                \" file\"\n            )\n        return self.from_pyfile(rv, silent=silent)\n\n    def from_prefixed_env(\n        self, prefix: str = \"FLASK\", *, loads: t.Callable[[str], t.Any] = json.loads\n    ) -> bool:\n        \"\"\"Load any environment variables that start with ``FLASK_``,\n        dropping the prefix from the env key for the config key. Values\n        are passed through a loading function to attempt to convert them\n        to more specific types than strings.\n\n        Keys are loaded in :func:`sorted` order.\n\n        The default loading function attempts to parse values as any\n        valid JSON type, including dicts and lists.",
+					"reason": "config"
+				}
+			],
+			"stages": [
+				{
+					"stage": "scout",
+					"agentAddress": "agent1qtmj5n03utrvvndlvaxc94cq6nh49almwp648hvgxkldz3a6vedes3f0d45",
+					"status": "skipped",
+					"startedAt": "2026-12-13T10:02:00Z",
+					"durationMs": 0,
+					"model": null,
+					"provider": null,
+					"error": null
+				},
+				{
+					"stage": "architect",
+					"agentAddress": "agent1qt6m55s6qpmrt2w76qh42p8dlylhkp2lz3dl793k4nlhr3m7fk7qxwhe9nf",
+					"status": "done",
+					"startedAt": "2026-12-13T10:02:00Z",
+					"durationMs": 3410,
+					"model": "asi1-mini",
+					"provider": "asi-one",
+					"error": null
+				},
+				{
+					"stage": "auditor",
+					"agentAddress": "agent1qfasnr4vk3wyu0kj7qzgm5h8978yyfw20k5umz0kqv540qc503y4gdnfjq3",
+					"status": "done",
+					"startedAt": "2026-12-13T10:02:00Z",
+					"durationMs": 2860,
+					"model": "asi1-mini",
+					"provider": "asi-one",
+					"error": null
+				}
+			],
+			"createdAt": "2026-12-13T10:00:11Z"
+		}
+	}
+]

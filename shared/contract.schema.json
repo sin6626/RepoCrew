@@ -1,0 +1,1674 @@
+{
+	"title": "RepoCrewContract",
+	"definitions": {
+		"RepoRef": {
+			"title": "RepoRef",
+			"type": "object",
+			"properties": {
+				"owner": {
+					"type": "string"
+				},
+				"name": {
+					"type": "string"
+				}
+			},
+			"required": [
+				"owner",
+				"name"
+			]
+		},
+		"RepoMeta": {
+			"title": "RepoMeta",
+			"type": "object",
+			"properties": {
+				"owner": {
+					"type": "string"
+				},
+				"name": {
+					"type": "string"
+				},
+				"fullName": {
+					"type": "string"
+				},
+				"commitSha": {
+					"type": "string"
+				},
+				"defaultBranch": {
+					"type": "string"
+				},
+				"description": {
+					"anyOf": [
+						{
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
+				"stars": {
+					"type": "integer"
+				}
+			},
+			"required": [
+				"owner",
+				"name",
+				"fullName",
+				"commitSha",
+				"defaultBranch",
+				"stars"
+			]
+		},
+		"Excerpt": {
+			"title": "Excerpt",
+			"type": "object",
+			"properties": {
+				"path": {
+					"type": "string"
+				},
+				"startLine": {
+					"type": "integer"
+				},
+				"endLine": {
+					"type": "integer"
+				},
+				"content": {
+					"type": "string"
+				},
+				"reason": {
+					"enum": [
+						"manifest",
+						"readme",
+						"entry",
+						"config",
+						"core"
+					],
+					"type": "string"
+				}
+			},
+			"required": [
+				"path",
+				"startLine",
+				"endLine",
+				"content",
+				"reason"
+			]
+		},
+		"Coverage": {
+			"title": "Coverage",
+			"type": "object",
+			"properties": {
+				"totalFiles": {
+					"type": "integer"
+				},
+				"keptFiles": {
+					"type": "integer"
+				},
+				"excerptFiles": {
+					"type": "integer"
+				},
+				"treeTruncated": {
+					"type": "boolean"
+				}
+			},
+			"required": [
+				"totalFiles",
+				"keptFiles",
+				"excerptFiles",
+				"treeTruncated"
+			]
+		},
+		"GithubUsage": {
+			"title": "GithubUsage",
+			"type": "object",
+			"properties": {
+				"restCalls": {
+					"type": "integer"
+				},
+				"rateLimitRemaining": {
+					"anyOf": [
+						{
+							"type": "integer"
+						},
+						{
+							"type": "null"
+						}
+					]
+				}
+			},
+			"required": [
+				"restCalls"
+			]
+		},
+		"RepoSnapshot": {
+			"title": "RepoSnapshot",
+			"type": "object",
+			"properties": {
+				"repo": {
+					"$ref": "#/definitions/RepoMeta"
+				},
+				"languages": {
+					"type": "object",
+					"additionalProperties": {
+						"type": "integer"
+					}
+				},
+				"citablePaths": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					}
+				},
+				"treeSummary": {
+					"type": "string"
+				},
+				"excerpts": {
+					"type": "array",
+					"items": {
+						"$ref": "#/definitions/Excerpt"
+					}
+				},
+				"coverage": {
+					"$ref": "#/definitions/Coverage"
+				},
+				"fetchedAt": {
+					"type": "string"
+				},
+				"github": {
+					"$ref": "#/definitions/GithubUsage"
+				}
+			},
+			"required": [
+				"repo",
+				"languages",
+				"citablePaths",
+				"treeSummary",
+				"excerpts",
+				"coverage",
+				"fetchedAt",
+				"github"
+			]
+		},
+		"ScoutSummary": {
+			"title": "ScoutSummary",
+			"type": "object",
+			"properties": {
+				"repo": {
+					"$ref": "#/definitions/RepoMeta"
+				},
+				"languages": {
+					"type": "object",
+					"additionalProperties": {
+						"type": "integer"
+					}
+				},
+				"coverage": {
+					"$ref": "#/definitions/Coverage"
+				},
+				"fetchedAt": {
+					"type": "string"
+				}
+			},
+			"required": [
+				"repo",
+				"languages",
+				"coverage",
+				"fetchedAt"
+			]
+		},
+		"FileRef": {
+			"title": "FileRef",
+			"type": "object",
+			"properties": {
+				"path": {
+					"type": "string"
+				},
+				"startLine": {
+					"anyOf": [
+						{
+							"type": "integer"
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
+				"endLine": {
+					"anyOf": [
+						{
+							"type": "integer"
+						},
+						{
+							"type": "null"
+						}
+					]
+				}
+			},
+			"required": [
+				"path"
+			]
+		},
+		"GraphNode": {
+			"title": "GraphNode",
+			"type": "object",
+			"properties": {
+				"id": {
+					"type": "string"
+				},
+				"kind": {
+					"enum": [
+						"entry",
+						"ui",
+						"api",
+						"service",
+						"data",
+						"worker",
+						"config",
+						"external"
+					],
+					"type": "string"
+				},
+				"label": {
+					"type": "string"
+				},
+				"summary": {
+					"type": "string"
+				},
+				"files": {
+					"type": "array",
+					"items": {
+						"$ref": "#/definitions/FileRef"
+					}
+				}
+			},
+			"required": [
+				"id",
+				"kind",
+				"label",
+				"summary",
+				"files"
+			]
+		},
+		"GraphEdge": {
+			"title": "GraphEdge",
+			"type": "object",
+			"properties": {
+				"id": {
+					"type": "string"
+				},
+				"from": {
+					"type": "string"
+				},
+				"to": {
+					"type": "string"
+				},
+				"kind": {
+					"enum": [
+						"calls",
+						"reads",
+						"writes",
+						"emits",
+						"imports",
+						"renders"
+					],
+					"type": "string"
+				},
+				"label": {
+					"type": "string"
+				},
+				"evidence": {
+					"type": "array",
+					"items": {
+						"$ref": "#/definitions/FileRef"
+					}
+				}
+			},
+			"required": [
+				"id",
+				"from",
+				"to",
+				"kind",
+				"label",
+				"evidence"
+			]
+		},
+		"TourStep": {
+			"title": "TourStep",
+			"type": "object",
+			"properties": {
+				"index": {
+					"enum": [
+						1,
+						2,
+						3,
+						4,
+						5
+					],
+					"type": "integer"
+				},
+				"title": {
+					"type": "string"
+				},
+				"narration": {
+					"type": "string"
+				},
+				"focusNodeIds": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					}
+				},
+				"focusEdgeIds": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					}
+				}
+			},
+			"required": [
+				"index",
+				"title",
+				"narration",
+				"focusNodeIds",
+				"focusEdgeIds"
+			]
+		},
+		"ArchitectureMap": {
+			"title": "ArchitectureMap",
+			"type": "object",
+			"properties": {
+				"headline": {
+					"type": "string"
+				},
+				"nodes": {
+					"type": "array",
+					"items": {
+						"$ref": "#/definitions/GraphNode"
+					}
+				},
+				"edges": {
+					"type": "array",
+					"items": {
+						"$ref": "#/definitions/GraphEdge"
+					}
+				},
+				"tour": {
+					"type": "array",
+					"items": {
+						"$ref": "#/definitions/TourStep"
+					}
+				}
+			},
+			"required": [
+				"headline",
+				"nodes",
+				"edges",
+				"tour"
+			]
+		},
+		"Finding": {
+			"title": "Finding",
+			"type": "object",
+			"properties": {
+				"id": {
+					"type": "string"
+				},
+				"type": {
+					"enum": [
+						"highlight",
+						"risk"
+					],
+					"type": "string"
+				},
+				"category": {
+					"enum": [
+						"coupling",
+						"security",
+						"maintainability",
+						"performance",
+						"testing",
+						"structure"
+					],
+					"type": "string"
+				},
+				"severity": {
+					"anyOf": [
+						{
+							"enum": [
+								"low",
+								"medium",
+								"high"
+							],
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
+				"nodeIds": {
+					"default": [],
+					"type": "array",
+					"items": {
+						"type": "string"
+					}
+				},
+				"title": {
+					"type": "string"
+				},
+				"detail": {
+					"type": "string"
+				},
+				"evidence": {
+					"type": "array",
+					"items": {
+						"$ref": "#/definitions/FileRef"
+					}
+				}
+			},
+			"required": [
+				"id",
+				"type",
+				"category",
+				"title",
+				"detail",
+				"evidence"
+			]
+		},
+		"AuditReport": {
+			"title": "AuditReport",
+			"type": "object",
+			"properties": {
+				"headline": {
+					"type": "string"
+				},
+				"findings": {
+					"type": "array",
+					"items": {
+						"$ref": "#/definitions/Finding"
+					}
+				}
+			},
+			"required": [
+				"headline",
+				"findings"
+			]
+		},
+		"StageRecord": {
+			"title": "StageRecord",
+			"type": "object",
+			"properties": {
+				"stage": {
+					"enum": [
+						"scout",
+						"architect",
+						"auditor"
+					],
+					"type": "string"
+				},
+				"agentAddress": {
+					"type": "string"
+				},
+				"status": {
+					"enum": [
+						"done",
+						"failed",
+						"timeout",
+						"skipped"
+					],
+					"type": "string"
+				},
+				"startedAt": {
+					"type": "string"
+				},
+				"durationMs": {
+					"type": "integer"
+				},
+				"model": {
+					"anyOf": [
+						{
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
+				"provider": {
+					"anyOf": [
+						{
+							"enum": [
+								"asi-one",
+								"fallback"
+							],
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
+				"error": {
+					"anyOf": [
+						{
+							"enum": [
+								"invalid_input",
+								"repo_not_found",
+								"repo_empty",
+								"repo_no_code",
+								"github_rate_limited",
+								"github_unavailable",
+								"backend_unavailable",
+								"agent_timeout",
+								"llm_unavailable",
+								"llm_invalid_output",
+								"client_rate_limited"
+							],
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					]
+				}
+			},
+			"required": [
+				"stage",
+				"agentAddress",
+				"status",
+				"startedAt",
+				"durationMs"
+			]
+		},
+		"Analysis": {
+			"title": "Analysis",
+			"type": "object",
+			"properties": {
+				"runId": {
+					"type": "string"
+				},
+				"status": {
+					"enum": [
+						"done",
+						"partial"
+					],
+					"type": "string"
+				},
+				"repo": {
+					"$ref": "#/definitions/RepoMeta"
+				},
+				"lang": {
+					"enum": [
+						"zh",
+						"en",
+						"ja",
+						"ko"
+					],
+					"type": "string"
+				},
+				"baseLang": {
+					"enum": [
+						"zh",
+						"en",
+						"ja",
+						"ko"
+					],
+					"type": "string"
+				},
+				"scout": {
+					"$ref": "#/definitions/ScoutSummary"
+				},
+				"map": {
+					"$ref": "#/definitions/ArchitectureMap"
+				},
+				"audit": {
+					"anyOf": [
+						{
+							"$ref": "#/definitions/AuditReport"
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
+				"excerpts": {
+					"type": "array",
+					"items": {
+						"$ref": "#/definitions/Excerpt"
+					}
+				},
+				"stages": {
+					"type": "array",
+					"items": {
+						"$ref": "#/definitions/StageRecord"
+					}
+				},
+				"createdAt": {
+					"type": "string"
+				}
+			},
+			"required": [
+				"runId",
+				"status",
+				"repo",
+				"lang",
+				"baseLang",
+				"scout",
+				"map",
+				"excerpts",
+				"stages",
+				"createdAt"
+			]
+		},
+		"StageEvent": {
+			"title": "StageEvent",
+			"type": "object",
+			"properties": {
+				"runId": {
+					"type": "string"
+				},
+				"seq": {
+					"type": "integer"
+				},
+				"stage": {
+					"anyOf": [
+						{
+							"enum": [
+								"scout",
+								"architect",
+								"auditor"
+							],
+							"type": "string"
+						},
+						{
+							"enum": [
+								"run"
+							],
+							"type": "string"
+						}
+					]
+				},
+				"agentAddress": {
+					"type": "string"
+				},
+				"status": {
+					"enum": [
+						"started",
+						"message",
+						"done",
+						"failed",
+						"timeout",
+						"skipped"
+					],
+					"type": "string"
+				},
+				"line": {
+					"anyOf": [
+						{
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
+				"elapsedMs": {
+					"type": "integer"
+				},
+				"model": {
+					"anyOf": [
+						{
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
+				"error": {
+					"anyOf": [
+						{
+							"enum": [
+								"invalid_input",
+								"repo_not_found",
+								"repo_empty",
+								"repo_no_code",
+								"github_rate_limited",
+								"github_unavailable",
+								"backend_unavailable",
+								"agent_timeout",
+								"llm_unavailable",
+								"llm_invalid_output",
+								"client_rate_limited"
+							],
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
+				"result": {
+					"anyOf": [
+						{
+							"$ref": "#/definitions/ScoutSummary"
+						},
+						{
+							"$ref": "#/definitions/ArchitectureMap"
+						},
+						{
+							"$ref": "#/definitions/AuditReport"
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
+				"runStatus": {
+					"anyOf": [
+						{
+							"enum": [
+								"done",
+								"partial",
+								"failed"
+							],
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
+				"analysis": {
+					"anyOf": [
+						{
+							"$ref": "#/definitions/Analysis"
+						},
+						{
+							"type": "null"
+						}
+					]
+				}
+			},
+			"required": [
+				"runId",
+				"seq",
+				"stage",
+				"agentAddress",
+				"status",
+				"elapsedMs"
+			]
+		},
+		"ScoutRequest": {
+			"title": "ScoutRequest",
+			"type": "object",
+			"properties": {
+				"runId": {
+					"type": "string"
+				},
+				"repo": {
+					"$ref": "#/definitions/RepoRef"
+				},
+				"lang": {
+					"enum": [
+						"zh",
+						"en",
+						"ja",
+						"ko"
+					],
+					"type": "string"
+				}
+			},
+			"required": [
+				"runId",
+				"repo",
+				"lang"
+			]
+		},
+		"ScoutResponse": {
+			"title": "ScoutResponse",
+			"type": "object",
+			"properties": {
+				"runId": {
+					"type": "string"
+				},
+				"snapshot": {
+					"anyOf": [
+						{
+							"$ref": "#/definitions/RepoSnapshot"
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
+				"error": {
+					"anyOf": [
+						{
+							"enum": [
+								"invalid_input",
+								"repo_not_found",
+								"repo_empty",
+								"repo_no_code",
+								"github_rate_limited",
+								"github_unavailable",
+								"backend_unavailable",
+								"agent_timeout",
+								"llm_unavailable",
+								"llm_invalid_output",
+								"client_rate_limited"
+							],
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
+				"lines": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					}
+				}
+			},
+			"required": [
+				"runId",
+				"lines"
+			]
+		},
+		"ArchitectRequest": {
+			"title": "ArchitectRequest",
+			"type": "object",
+			"properties": {
+				"runId": {
+					"type": "string"
+				},
+				"snapshot": {
+					"$ref": "#/definitions/RepoSnapshot"
+				},
+				"lang": {
+					"enum": [
+						"zh",
+						"en",
+						"ja",
+						"ko"
+					],
+					"type": "string"
+				}
+			},
+			"required": [
+				"runId",
+				"snapshot",
+				"lang"
+			]
+		},
+		"ArchitectResponse": {
+			"title": "ArchitectResponse",
+			"type": "object",
+			"properties": {
+				"runId": {
+					"type": "string"
+				},
+				"map": {
+					"anyOf": [
+						{
+							"$ref": "#/definitions/ArchitectureMap"
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
+				"error": {
+					"anyOf": [
+						{
+							"enum": [
+								"invalid_input",
+								"repo_not_found",
+								"repo_empty",
+								"repo_no_code",
+								"github_rate_limited",
+								"github_unavailable",
+								"backend_unavailable",
+								"agent_timeout",
+								"llm_unavailable",
+								"llm_invalid_output",
+								"client_rate_limited"
+							],
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
+				"model": {
+					"type": "string"
+				},
+				"provider": {
+					"enum": [
+						"asi-one",
+						"fallback"
+					],
+					"type": "string"
+				}
+			},
+			"required": [
+				"runId",
+				"model",
+				"provider"
+			]
+		},
+		"AuditRequest": {
+			"title": "AuditRequest",
+			"type": "object",
+			"properties": {
+				"runId": {
+					"type": "string"
+				},
+				"snapshot": {
+					"$ref": "#/definitions/RepoSnapshot"
+				},
+				"lang": {
+					"enum": [
+						"zh",
+						"en",
+						"ja",
+						"ko"
+					],
+					"type": "string"
+				}
+			},
+			"required": [
+				"runId",
+				"snapshot",
+				"lang"
+			]
+		},
+		"AuditResponse": {
+			"title": "AuditResponse",
+			"type": "object",
+			"properties": {
+				"runId": {
+					"type": "string"
+				},
+				"audit": {
+					"anyOf": [
+						{
+							"$ref": "#/definitions/AuditReport"
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
+				"error": {
+					"anyOf": [
+						{
+							"enum": [
+								"invalid_input",
+								"repo_not_found",
+								"repo_empty",
+								"repo_no_code",
+								"github_rate_limited",
+								"github_unavailable",
+								"backend_unavailable",
+								"agent_timeout",
+								"llm_unavailable",
+								"llm_invalid_output",
+								"client_rate_limited"
+							],
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
+				"model": {
+					"type": "string"
+				},
+				"provider": {
+					"enum": [
+						"asi-one",
+						"fallback"
+					],
+					"type": "string"
+				}
+			},
+			"required": [
+				"runId",
+				"model",
+				"provider"
+			]
+		},
+		"LocalizeRequest": {
+			"title": "LocalizeRequest",
+			"type": "object",
+			"properties": {
+				"runId": {
+					"type": "string"
+				},
+				"target": {
+					"enum": [
+						"map",
+						"audit"
+					],
+					"type": "string"
+				},
+				"fromLang": {
+					"enum": [
+						"zh",
+						"en",
+						"ja",
+						"ko"
+					],
+					"type": "string"
+				},
+				"lang": {
+					"enum": [
+						"zh",
+						"en",
+						"ja",
+						"ko"
+					],
+					"type": "string"
+				},
+				"texts": {
+					"type": "object",
+					"additionalProperties": {
+						"type": "string"
+					}
+				}
+			},
+			"required": [
+				"runId",
+				"target",
+				"fromLang",
+				"lang",
+				"texts"
+			]
+		},
+		"LocalizeResponse": {
+			"title": "LocalizeResponse",
+			"type": "object",
+			"properties": {
+				"runId": {
+					"type": "string"
+				},
+				"texts": {
+					"anyOf": [
+						{
+							"type": "object",
+							"additionalProperties": {
+								"type": "string"
+							}
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
+				"error": {
+					"anyOf": [
+						{
+							"enum": [
+								"invalid_input",
+								"repo_not_found",
+								"repo_empty",
+								"repo_no_code",
+								"github_rate_limited",
+								"github_unavailable",
+								"backend_unavailable",
+								"agent_timeout",
+								"llm_unavailable",
+								"llm_invalid_output",
+								"client_rate_limited"
+							],
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
+				"model": {
+					"type": "string"
+				},
+				"provider": {
+					"enum": [
+						"asi-one",
+						"fallback"
+					],
+					"type": "string"
+				}
+			},
+			"required": [
+				"runId",
+				"model",
+				"provider"
+			]
+		},
+		"AskTurn": {
+			"title": "AskTurn",
+			"type": "object",
+			"properties": {
+				"q": {
+					"type": "string"
+				},
+				"a": {
+					"type": "string"
+				}
+			},
+			"required": [
+				"q",
+				"a"
+			]
+		},
+		"AskRequest": {
+			"title": "AskRequest",
+			"type": "object",
+			"properties": {
+				"runId": {
+					"type": "string"
+				},
+				"repo": {
+					"$ref": "#/definitions/RepoRef"
+				},
+				"sha": {
+					"type": "string"
+				},
+				"lang": {
+					"enum": [
+						"zh",
+						"en",
+						"ja",
+						"ko"
+					],
+					"type": "string"
+				},
+				"agent": {
+					"enum": [
+						"scout",
+						"architect",
+						"auditor"
+					],
+					"type": "string"
+				},
+				"nodeId": {
+					"anyOf": [
+						{
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
+				"question": {
+					"type": "string"
+				},
+				"history": {
+					"type": "array",
+					"items": {
+						"$ref": "#/definitions/AskTurn"
+					}
+				}
+			},
+			"required": [
+				"runId",
+				"repo",
+				"sha",
+				"lang",
+				"agent",
+				"question",
+				"history"
+			]
+		},
+		"AskChunk": {
+			"title": "AskChunk",
+			"type": "object",
+			"properties": {
+				"runId": {
+					"type": "string"
+				},
+				"seq": {
+					"type": "integer"
+				},
+				"text": {
+					"type": "string"
+				},
+				"done": {
+					"type": "boolean"
+				},
+				"error": {
+					"anyOf": [
+						{
+							"enum": [
+								"invalid_input",
+								"repo_not_found",
+								"repo_empty",
+								"repo_no_code",
+								"github_rate_limited",
+								"github_unavailable",
+								"backend_unavailable",
+								"agent_timeout",
+								"llm_unavailable",
+								"llm_invalid_output",
+								"client_rate_limited"
+							],
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					]
+				}
+			},
+			"required": [
+				"runId",
+				"seq",
+				"text",
+				"done"
+			]
+		},
+		"DuelVerdict": {
+			"title": "DuelVerdict",
+			"type": "object",
+			"properties": {
+				"summary": {
+					"type": "string"
+				},
+				"evidenceA": {
+					"type": "array",
+					"items": {
+						"$ref": "#/definitions/FileRef"
+					}
+				},
+				"evidenceB": {
+					"type": "array",
+					"items": {
+						"$ref": "#/definitions/FileRef"
+					}
+				}
+			},
+			"required": [
+				"summary",
+				"evidenceA",
+				"evidenceB"
+			]
+		},
+		"DuelRequest": {
+			"title": "DuelRequest",
+			"type": "object",
+			"properties": {
+				"runId": {
+					"type": "string"
+				},
+				"mapA": {
+					"$ref": "#/definitions/ArchitectureMap"
+				},
+				"auditA": {
+					"$ref": "#/definitions/AuditReport"
+				},
+				"mapB": {
+					"$ref": "#/definitions/ArchitectureMap"
+				},
+				"auditB": {
+					"$ref": "#/definitions/AuditReport"
+				},
+				"lang": {
+					"enum": [
+						"zh",
+						"en",
+						"ja",
+						"ko"
+					],
+					"type": "string"
+				}
+			},
+			"required": [
+				"runId",
+				"mapA",
+				"auditA",
+				"mapB",
+				"auditB",
+				"lang"
+			]
+		},
+		"DuelResponse": {
+			"title": "DuelResponse",
+			"type": "object",
+			"properties": {
+				"runId": {
+					"type": "string"
+				},
+				"verdict": {
+					"anyOf": [
+						{
+							"$ref": "#/definitions/DuelVerdict"
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
+				"error": {
+					"anyOf": [
+						{
+							"enum": [
+								"invalid_input",
+								"repo_not_found",
+								"repo_empty",
+								"repo_no_code",
+								"github_rate_limited",
+								"github_unavailable",
+								"backend_unavailable",
+								"agent_timeout",
+								"llm_unavailable",
+								"llm_invalid_output",
+								"client_rate_limited"
+							],
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
+				"model": {
+					"type": "string"
+				},
+				"provider": {
+					"enum": [
+						"asi-one",
+						"fallback"
+					],
+					"type": "string"
+				}
+			},
+			"required": [
+				"runId",
+				"model",
+				"provider"
+			]
+		},
+		"RunRequest": {
+			"title": "RunRequest",
+			"type": "object",
+			"properties": {
+				"repo": {
+					"type": "string"
+				},
+				"lang": {
+					"enum": [
+						"zh",
+						"en",
+						"ja",
+						"ko"
+					],
+					"type": "string"
+				},
+				"force": {
+					"anyOf": [
+						{
+							"type": "boolean"
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
+				"sha": {
+					"anyOf": [
+						{
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
+				"retry": {
+					"anyOf": [
+						{
+							"enum": [
+								"auditor"
+							],
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					]
+				}
+			},
+			"required": [
+				"repo",
+				"lang"
+			]
+		},
+		"RunResponse": {
+			"title": "RunResponse",
+			"type": "object",
+			"properties": {
+				"analysis": {
+					"anyOf": [
+						{
+							"$ref": "#/definitions/Analysis"
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
+				"runId": {
+					"anyOf": [
+						{
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
+				"stale": {
+					"anyOf": [
+						{
+							"type": "boolean"
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
+				"error": {
+					"anyOf": [
+						{
+							"enum": [
+								"invalid_input",
+								"repo_not_found",
+								"repo_empty",
+								"repo_no_code",
+								"github_rate_limited",
+								"github_unavailable",
+								"backend_unavailable",
+								"agent_timeout",
+								"llm_unavailable",
+								"llm_invalid_output",
+								"client_rate_limited"
+							],
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
+				"retryAfterSec": {
+					"anyOf": [
+						{
+							"type": "integer"
+						},
+						{
+							"type": "null"
+						}
+					]
+				}
+			}
+		},
+		"EventsResponse": {
+			"title": "EventsResponse",
+			"type": "object",
+			"properties": {
+				"events": {
+					"type": "array",
+					"items": {
+						"$ref": "#/definitions/StageEvent"
+					}
+				},
+				"done": {
+					"type": "boolean"
+				}
+			},
+			"required": [
+				"events",
+				"done"
+			]
+		},
+		"AskApiRequest": {
+			"title": "AskApiRequest",
+			"type": "object",
+			"properties": {
+				"repo": {
+					"type": "string"
+				},
+				"sha": {
+					"type": "string"
+				},
+				"lang": {
+					"enum": [
+						"zh",
+						"en",
+						"ja",
+						"ko"
+					],
+					"type": "string"
+				},
+				"agent": {
+					"enum": [
+						"scout",
+						"architect",
+						"auditor"
+					],
+					"type": "string"
+				},
+				"nodeId": {
+					"anyOf": [
+						{
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
+				"question": {
+					"type": "string"
+				},
+				"history": {
+					"type": "array",
+					"items": {
+						"$ref": "#/definitions/AskTurn"
+					}
+				}
+			},
+			"required": [
+				"repo",
+				"sha",
+				"lang",
+				"agent",
+				"question",
+				"history"
+			]
+		},
+		"DuelApiRequest": {
+			"title": "DuelApiRequest",
+			"type": "object",
+			"properties": {
+				"a": {
+					"type": "string"
+				},
+				"b": {
+					"type": "string"
+				},
+				"lang": {
+					"enum": [
+						"zh",
+						"en",
+						"ja",
+						"ko"
+					],
+					"type": "string"
+				}
+			},
+			"required": [
+				"a",
+				"b",
+				"lang"
+			]
+		},
+		"JobResponse": {
+			"title": "JobResponse",
+			"type": "object",
+			"properties": {
+				"runId": {
+					"anyOf": [
+						{
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
+				"error": {
+					"anyOf": [
+						{
+							"enum": [
+								"invalid_input",
+								"repo_not_found",
+								"repo_empty",
+								"repo_no_code",
+								"github_rate_limited",
+								"github_unavailable",
+								"backend_unavailable",
+								"agent_timeout",
+								"llm_unavailable",
+								"llm_invalid_output",
+								"client_rate_limited"
+							],
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
+				"retryAfterSec": {
+					"anyOf": [
+						{
+							"type": "integer"
+						},
+						{
+							"type": "null"
+						}
+					]
+				}
+			}
+		}
+	},
+	"type": "object",
+	"additionalProperties": false
+}

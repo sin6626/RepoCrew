@@ -1,0 +1,10 @@
+{
+	"response": {
+		"analysis": null,
+		"runId": null,
+		"stale": null,
+		"error": "github_rate_limited",
+		"retryAfterSec": 1680
+	},
+	"events": []
+}

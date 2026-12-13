@@ -1,0 +1,72 @@
+{
+	"repo": {
+		"owner": "sindresorhus",
+		"name": "escape-string-regexp",
+		"fullName": "sindresorhus/escape-string-regexp",
+		"commitSha": "a7f7dabaf336bda98d2166848af15d9168b10bcf",
+		"defaultBranch": "main",
+		"description": "Escape RegExp special characters",
+		"stars": 601
+	},
+	"languages": {
+		"JavaScript": 953,
+		"TypeScript": 144
+	},
+	"citablePaths": [
+		".editorconfig",
+		".gitattributes",
+		".github/security.md",
+		".github/workflows/main.yml",
+		".gitignore",
+		".npmrc",
+		"index.d.ts",
+		"index.js",
+		"index.test-d.ts",
+		"license",
+		"package.json",
+		"readme.md",
+		"test.js"
+	],
+	"treeSummary": ".editorconfig\n.gitattributes\n.github/security.md\n.github/workflows/main.yml\n.gitignore\n.npmrc\nindex.d.ts\nindex.js\nindex.test-d.ts\nlicense\npackage.json\nreadme.md\ntest.js",
+	"excerpts": [
+		{
+			"path": "package.json",
+			"startLine": 9,
+			"endLine": 42,
+			"content": "\t\t\"name\": \"Sindre Sorhus\",\n\t\t\"email\": \"sindresorhus@gmail.com\",\n\t\t\"url\": \"https://sindresorhus.com\"\n\t},\n\t\"type\": \"module\",\n\t\"exports\": \"./index.js\",\n\t\"types\": \"./index.d.ts\",\n\t\"sideEffects\": false,\n\t\"engines\": {\n\t\t\"node\": \">=12\"\n\t},\n\t\"scripts\": {\n\t\t\"test\": \"xo && ava && tsd\"\n\t},\n\t\"files\": [\n\t\t\"index.js\",\n\t\t\"index.d.ts\"\n\t],\n\t\"keywords\": [\n\t\t\"escape\",\n\t\t\"regex\",\n\t\t\"regexp\",\n\t\t\"regular\",\n\t\t\"expression\",\n\t\t\"string\",\n\t\t\"special\",\n\t\t\"characters\"\n\t],\n\t\"devDependencies\": {\n\t\t\"ava\": \"^3.15.0\",\n\t\t\"tsd\": \"^0.14.0\",\n\t\t\"xo\": \"^0.38.2\"\n\t}\n}",
+			"reason": "manifest"
+		},
+		{
+			"path": "index.js",
+			"startLine": 1,
+			"endLine": 11,
+			"content": "export default function escapeStringRegexp(string) {\n\tif (typeof string !== 'string') {\n\t\tthrow new TypeError('Expected a string');\n\t}\n\n\t// Escape characters with special meaning either inside or outside character sets.\n\t// Use a simple backslash escape when it’s always valid, and a `\\xnn` escape when the simpler form would be disallowed by Unicode patterns’ stricter grammar.\n\treturn string\n\t\t.replace(/[|\\\\{}()[\\]^$+*?.]/g, '\\\\$&')\n\t\t.replace(/-/g, '\\\\x2d');\n}",
+			"reason": "entry"
+		},
+		{
+			"path": "index.d.ts",
+			"startLine": 1,
+			"endLine": 16,
+			"content": "/**\nEscape RegExp special characters.\n\nYou can also use this to escape a string that is inserted into the middle of a regex, for example, into a character class.\n\n@example\n```\nimport escapeStringRegexp from 'escape-string-regexp';\n\nconst escapedString = escapeStringRegexp('How much $ for a 🦄?');\n//=> 'How much \\\\$ for a 🦄\\\\?'\n\nnew RegExp(escapedString);\n```\n*/\nexport default function escapeStringRegexp(string: string): string;",
+			"reason": "core"
+		},
+		{
+			"path": "test.js",
+			"startLine": 1,
+			"endLine": 23,
+			"content": "import test from 'ava';\nimport escapeStringRegexp from './index.js';\n\ntest('main', t => {\n\tt.is(\n\t\tescapeStringRegexp('\\\\ ^ $ * + ? . ( ) | { } [ ]'),\n\t\t'\\\\\\\\ \\\\^ \\\\$ \\\\* \\\\+ \\\\? \\\\. \\\\( \\\\) \\\\| \\\\{ \\\\} \\\\[ \\\\]'\n\t);\n});\n\ntest('escapes `-` in a way compatible with PCRE', t => {\n\tt.is(\n\t\tescapeStringRegexp('foo - bar'),\n\t\t'foo \\\\x2d bar'\n\t);\n});\n\ntest('escapes `-` in a way compatible with the Unicode flag', t => {\n\tt.regex(\n\t\t'-',\n\t\tnew RegExp(escapeStringRegexp('-'), 'u')\n\t);\n});",
+			"reason": "core"
+		}
+	],
+	"coverage": {
+		"totalFiles": 13,
+		"keptFiles": 13,
+		"excerptFiles": 4,
+		"treeTruncated": false
+	},
+	"fetchedAt": "2026-12-13T10:00:00Z",
+	"github": {
+		"restCalls": 3,
+		"rateLimitRemaining": 4987
+	}
+}

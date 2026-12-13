@@ -1,0 +1,10 @@
+{
+	"response": {
+		"analysis": null,
+		"runId": null,
+		"stale": null,
+		"error": "backend_unavailable",
+		"retryAfterSec": null
+	},
+	"events": []
+}

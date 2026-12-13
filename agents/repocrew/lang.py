@@ -1,13 +1,15 @@
 import re
-from typing import Literal
+from collections.abc import Iterable
 
-Lang = Literal["zh", "en", "ja", "ko"]
+from repocrew.models import Lang
 
 SITE_URL = "https://repocrew.sin6626.me"
 
 _HANGUL = re.compile(r"[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]")
 _KANA = re.compile(r"[\u3040-\u30ff\u31f0-\u31ff\uff66-\uff9f]")
 _HAN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
+_CODE_SPAN = re.compile(r"`[^`]*`")
+_WHITESPACE = re.compile(r"\s+")
 
 
 def detect_chat_lang(text: str) -> Lang:
@@ -58,3 +60,19 @@ Explore the map and ask follow-up questions on the web: {SITE_URL}""",
 
 def usage_text(lang: Lang) -> str:
 	return _USAGE[lang]
+
+
+def language_ok(texts: Iterable[str], lang: Lang) -> bool:
+	text = "".join(_WHITESPACE.sub("", _CODE_SPAN.sub("", t)) for t in texts)
+	if not text:
+		return False
+	han = len(_HAN.findall(text)) / len(text)
+	kana = len(_KANA.findall(text)) / len(text)
+	hangul = len(_HANGUL.findall(text)) / len(text)
+	if lang == "en":
+		return han + kana + hangul <= 0.10
+	if lang == "zh":
+		return han >= 0.20 and kana + hangul <= 0.10
+	if lang == "ja":
+		return kana >= 0.15
+	return hangul >= 0.20

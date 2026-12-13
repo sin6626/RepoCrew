@@ -1,0 +1,286 @@
+{
+	"runId": "run_fixture_escape",
+	"status": "done",
+	"repo": {
+		"owner": "sindresorhus",
+		"name": "escape-string-regexp",
+		"fullName": "sindresorhus/escape-string-regexp",
+		"commitSha": "a7f7dabaf336bda98d2166848af15d9168b10bcf",
+		"defaultBranch": "main",
+		"description": "Escape RegExp special characters",
+		"stars": 601
+	},
+	"lang": "en",
+	"baseLang": "en",
+	"scout": {
+		"repo": {
+			"owner": "sindresorhus",
+			"name": "escape-string-regexp",
+			"fullName": "sindresorhus/escape-string-regexp",
+			"commitSha": "a7f7dabaf336bda98d2166848af15d9168b10bcf",
+			"defaultBranch": "main",
+			"description": "Escape RegExp special characters",
+			"stars": 601
+		},
+		"languages": {
+			"JavaScript": 953,
+			"TypeScript": 144
+		},
+		"coverage": {
+			"totalFiles": 13,
+			"keptFiles": 13,
+			"excerptFiles": 4,
+			"treeTruncated": false
+		},
+		"fetchedAt": "2026-12-13T10:00:00Z"
+	},
+	"map": {
+		"headline": "escape-string-regexp is a single-function ESM package that escapes RegExp special characters.",
+		"nodes": [
+			{
+				"id": "escape",
+				"kind": "entry",
+				"label": "escapeStringRegexp",
+				"summary": "The only runtime code. It rejects non-strings and escapes RegExp syntax, with a hex escape for hyphens.",
+				"files": [
+					{
+						"path": "index.js",
+						"startLine": 1,
+						"endLine": 11
+					}
+				]
+			},
+			{
+				"id": "types",
+				"kind": "api",
+				"label": "Type declarations",
+				"summary": "Declares the default export for TypeScript users. The doc comment shows a full example.",
+				"files": [
+					{
+						"path": "index.d.ts",
+						"startLine": 16,
+						"endLine": 16
+					}
+				]
+			},
+			{
+				"id": "manifest",
+				"kind": "config",
+				"label": "Package manifest",
+				"summary": "Publishes `index.js` as the ESM entry and `index.d.ts` as its types.",
+				"files": [
+					{
+						"path": "package.json",
+						"startLine": 14,
+						"endLine": 15
+					}
+				]
+			}
+		],
+		"edges": [
+			{
+				"id": "s1",
+				"from": "manifest",
+				"to": "escape",
+				"kind": "imports",
+				"label": "exports ./index.js",
+				"evidence": [
+					{
+						"path": "package.json",
+						"startLine": 14,
+						"endLine": 14
+					}
+				]
+			},
+			{
+				"id": "s2",
+				"from": "types",
+				"to": "escape",
+				"kind": "imports",
+				"label": "types the default export",
+				"evidence": [
+					{
+						"path": "index.d.ts",
+						"startLine": 16,
+						"endLine": 16
+					}
+				]
+			}
+		],
+		"tour": [
+			{
+				"index": 1,
+				"title": "Start at the manifest",
+				"narration": "The manifest marks `index.js` as the only export. There is no build step.",
+				"focusNodeIds": [
+					"manifest"
+				],
+				"focusEdgeIds": [
+					"s1"
+				]
+			},
+			{
+				"index": 2,
+				"title": "The one function",
+				"narration": "`escapeStringRegexp` checks its input first. A non-string throws a `TypeError`.",
+				"focusNodeIds": [
+					"escape"
+				],
+				"focusEdgeIds": []
+			},
+			{
+				"index": 3,
+				"title": "Escaping rules",
+				"narration": "It backslash-escapes RegExp syntax characters. Hyphens get a hex escape so Unicode-mode patterns stay valid.",
+				"focusNodeIds": [
+					"escape"
+				],
+				"focusEdgeIds": []
+			},
+			{
+				"index": 4,
+				"title": "Types for callers",
+				"narration": "The declaration file mirrors the function signature. Its doc comment shows a full example.",
+				"focusNodeIds": [
+					"types",
+					"escape"
+				],
+				"focusEdgeIds": [
+					"s2"
+				]
+			},
+			{
+				"index": 5,
+				"title": "How it ships",
+				"narration": "Only `index.js` and `index.d.ts` are published. Consumers get the code and its types, nothing else.",
+				"focusNodeIds": [
+					"manifest",
+					"types"
+				],
+				"focusEdgeIds": [
+					"s1"
+				]
+			}
+		]
+	},
+	"audit": {
+		"headline": "A tiny, dependency-free function with typed docs; its tests cover only a few inputs.",
+		"findings": [
+			{
+				"id": "h1",
+				"type": "highlight",
+				"category": "structure",
+				"severity": null,
+				"nodeIds": [
+					"escape"
+				],
+				"title": "Zero dependencies, one function",
+				"detail": "`index.js` is eleven lines with no imports, so there is nothing to audit beyond the escape rules.",
+				"evidence": [
+					{
+						"path": "index.js",
+						"startLine": 1,
+						"endLine": 11
+					}
+				]
+			},
+			{
+				"id": "h2",
+				"type": "highlight",
+				"category": "maintainability",
+				"severity": null,
+				"nodeIds": [
+					"types"
+				],
+				"title": "Types ship with an example",
+				"detail": "`index.d.ts` documents the call with a runnable example, which editors show on hover.",
+				"evidence": [
+					{
+						"path": "index.d.ts",
+						"startLine": 6,
+						"endLine": 14
+					}
+				]
+			},
+			{
+				"id": "r1",
+				"type": "risk",
+				"category": "testing",
+				"severity": "low",
+				"nodeIds": [],
+				"title": "Tests cover few inputs",
+				"detail": "`test.js` checks the core escape set and two hyphen cases. Inputs such as an empty string are untested.",
+				"evidence": [
+					{
+						"path": "test.js",
+						"startLine": 4,
+						"endLine": 9
+					}
+				]
+			}
+		]
+	},
+	"excerpts": [
+		{
+			"path": "package.json",
+			"startLine": 9,
+			"endLine": 42,
+			"content": "\t\t\"name\": \"Sindre Sorhus\",\n\t\t\"email\": \"sindresorhus@gmail.com\",\n\t\t\"url\": \"https://sindresorhus.com\"\n\t},\n\t\"type\": \"module\",\n\t\"exports\": \"./index.js\",\n\t\"types\": \"./index.d.ts\",\n\t\"sideEffects\": false,\n\t\"engines\": {\n\t\t\"node\": \">=12\"\n\t},\n\t\"scripts\": {\n\t\t\"test\": \"xo && ava && tsd\"\n\t},\n\t\"files\": [\n\t\t\"index.js\",\n\t\t\"index.d.ts\"\n\t],\n\t\"keywords\": [\n\t\t\"escape\",\n\t\t\"regex\",\n\t\t\"regexp\",\n\t\t\"regular\",\n\t\t\"expression\",\n\t\t\"string\",\n\t\t\"special\",\n\t\t\"characters\"\n\t],\n\t\"devDependencies\": {\n\t\t\"ava\": \"^3.15.0\",\n\t\t\"tsd\": \"^0.14.0\",\n\t\t\"xo\": \"^0.38.2\"\n\t}\n}",
+			"reason": "manifest"
+		},
+		{
+			"path": "index.js",
+			"startLine": 1,
+			"endLine": 11,
+			"content": "export default function escapeStringRegexp(string) {\n\tif (typeof string !== 'string') {\n\t\tthrow new TypeError('Expected a string');\n\t}\n\n\t// Escape characters with special meaning either inside or outside character sets.\n\t// Use a simple backslash escape when it’s always valid, and a `\\xnn` escape when the simpler form would be disallowed by Unicode patterns’ stricter grammar.\n\treturn string\n\t\t.replace(/[|\\\\{}()[\\]^$+*?.]/g, '\\\\$&')\n\t\t.replace(/-/g, '\\\\x2d');\n}",
+			"reason": "entry"
+		},
+		{
+			"path": "index.d.ts",
+			"startLine": 1,
+			"endLine": 16,
+			"content": "/**\nEscape RegExp special characters.\n\nYou can also use this to escape a string that is inserted into the middle of a regex, for example, into a character class.\n\n@example\n```\nimport escapeStringRegexp from 'escape-string-regexp';\n\nconst escapedString = escapeStringRegexp('How much $ for a 🦄?');\n//=> 'How much \\\\$ for a 🦄\\\\?'\n\nnew RegExp(escapedString);\n```\n*/\nexport default function escapeStringRegexp(string: string): string;",
+			"reason": "core"
+		},
+		{
+			"path": "test.js",
+			"startLine": 1,
+			"endLine": 23,
+			"content": "import test from 'ava';\nimport escapeStringRegexp from './index.js';\n\ntest('main', t => {\n\tt.is(\n\t\tescapeStringRegexp('\\\\ ^ $ * + ? . ( ) | { } [ ]'),\n\t\t'\\\\\\\\ \\\\^ \\\\$ \\\\* \\\\+ \\\\? \\\\. \\\\( \\\\) \\\\| \\\\{ \\\\} \\\\[ \\\\]'\n\t);\n});\n\ntest('escapes `-` in a way compatible with PCRE', t => {\n\tt.is(\n\t\tescapeStringRegexp('foo - bar'),\n\t\t'foo \\\\x2d bar'\n\t);\n});\n\ntest('escapes `-` in a way compatible with the Unicode flag', t => {\n\tt.regex(\n\t\t'-',\n\t\tnew RegExp(escapeStringRegexp('-'), 'u')\n\t);\n});",
+			"reason": "core"
+		}
+	],
+	"stages": [
+		{
+			"stage": "scout",
+			"agentAddress": "agent1qtmj5n03utrvvndlvaxc94cq6nh49almwp648hvgxkldz3a6vedes3f0d45",
+			"status": "done",
+			"startedAt": "2026-12-13T10:00:00Z",
+			"durationMs": 3870,
+			"model": null,
+			"provider": null,
+			"error": null
+		},
+		{
+			"stage": "architect",
+			"agentAddress": "agent1qt6m55s6qpmrt2w76qh42p8dlylhkp2lz3dl793k4nlhr3m7fk7qxwhe9nf",
+			"status": "done",
+			"startedAt": "2026-12-13T10:00:04Z",
+			"durationMs": 6410,
+			"model": "asi1-mini",
+			"provider": "asi-one",
+			"error": null
+		},
+		{
+			"stage": "auditor",
+			"agentAddress": "agent1qfasnr4vk3wyu0kj7qzgm5h8978yyfw20k5umz0kqv540qc503y4gdnfjq3",
+			"status": "done",
+			"startedAt": "2026-12-13T10:00:04Z",
+			"durationMs": 5120,
+			"model": "asi1-mini",
+			"provider": "asi-one",
+			"error": null
+		}
+	],
+	"createdAt": "2026-12-13T10:00:11Z"
+}
