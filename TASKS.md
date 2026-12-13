@@ -123,7 +123,7 @@
 		- pytest 用假专家证明超时由 `asyncio.wait_for` 控制，不依赖 uAgents 的 `timeout` 参数。
 	- 延后实测（G-A）：dev profile 接真实 ASI:One，对非预设仓库 `expressjs/express` 冷启动一次。
 
-- [ ] **M6** `[Main]` 缓存、single-flight、限额与 localize 流程（原 T09）
+- [x] **M6** `[Main]` 缓存、single-flight、限额与 localize 流程（原 T09）
 	- 范围：`agents/repocrew/cache.py`、`agents/repocrew/limits.py`、`agents/repocrew/coordinator.py`、`agents/tests/`。
 	- 内容：`REPOCREW_CACHE_DIR` 下的 5 类键（`head`、`snapshot`、`structure`、`analysis`、`latest`）及过期规则。single-flight：同语言请求挂靠在飞的 `runId` 并从 `seq` 0 回放；异语言请求等结构完成后走 `localize`。同一 `sha` 不可覆盖，唯一允许 `audit` 从 `null` 变为有值。`force` 绕过三层缓存，同 `sha` 结果不写缓存。带 `sha` 的请求不调 GitHub，新语言没有缓存时走 `localize`（预热靠这个入口，不可滑）。`retry: "auditor"`。`stale`。PRD 8.7 全部限额与 `retryAfterSec`。每日 LLM 1500 次触顶后只回缓存。不为「localize 滑掉」加任何字段，前端比较 `analysis.lang` 与请求的 `lang`。
 	- 离线验收：
