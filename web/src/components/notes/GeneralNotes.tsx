@@ -1,4 +1,4 @@
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { formatSeconds, t, type Lang } from "../../lib/i18n";
 import type { RepoRun, StageName } from "../../lib/run";
@@ -35,6 +35,9 @@ function linesOf(run: RepoRun): Line[] {
  */
 export function GeneralNotes({ run, lang }: { run: RepoRun; lang: Lang }) {
 	const lines = linesOf(run);
+	// Reduced motion: a live line simply appears (MotionConfig drops the rise but would keep the fade).
+	const still = useReducedMotion();
+	const enter = run.isLive && !still;
 	const list = useRef<HTMLOListElement>(null);
 	const [hiddenAbove, setHiddenAbove] = useState(false);
 	const content = `${lang}|${lines.map((line) => line.key).join()}`;
@@ -63,10 +66,10 @@ export function GeneralNotes({ run, lang }: { run: RepoRun; lang: Lang }) {
 				{lines.map((line, index) => (
 					<motion.li
 						key={line.key}
-						initial={run.isLive ? { opacity: 0, y: 4 } : false}
+						initial={enter ? { opacity: 0, y: 4 } : false}
 						animate={{ opacity: 1, y: 0 }}
 						transition={SPEECH}
-						className="grid grid-cols-[20px_10px_1fr] items-start gap-x-2 py-0.5"
+						className="grid grid-cols-[20px_10px_1fr] items-start gap-x-2 py-1"
 					>
 						<span className="font-mono text-11 leading-5 text-ink-3 tabular-nums">{index + 1}.</span>
 						<span className="flex h-5 items-center">{line.stage !== "run" && <CrewMark stage={line.stage} />}</span>

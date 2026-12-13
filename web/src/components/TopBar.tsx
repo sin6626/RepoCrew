@@ -1,6 +1,6 @@
 import { Select } from "@base-ui/react/select";
 import { Check, ChevronDown, Languages, Moon, Sun } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { LANGS, t, type Lang } from "../lib/i18n";
 import { homeHref, navigate } from "../lib/route";
 import { setTheme, useTheme } from "../theme/theme";
@@ -20,11 +20,11 @@ export function TopBar({ lang, onLang }: { lang: Lang; onLang: (next: Lang) => v
 					event.preventDefault();
 					navigate(homeHref(lang));
 				}}
-				className="font-mono text-14 font-medium text-ink-1"
+				className="relative font-mono text-14 font-medium text-ink-1 after:absolute after:-inset-y-3 after:-inset-x-2"
 			>
 				RepoCrew
 			</a>
-			<div className="flex items-center gap-2">
+			<div className="flex items-center gap-3">
 				<LanguageSwitcher lang={lang} onLang={onLang} />
 				<ThemeToggle lang={lang} />
 			</div>
@@ -39,7 +39,7 @@ function LanguageSwitcher({ lang, onLang }: { lang: Lang; onLang: (next: Lang) =
 		<Select.Root items={items} value={lang} onValueChange={(next) => next && next !== lang && onLang(next)}>
 			<Select.Trigger
 				aria-label={t("topbar.language", {}, lang)}
-				className="relative flex h-8 w-28 items-center gap-1 rounded-xs border border-control-border bg-sheet px-1.5 text-14 text-ink-1 transition-[background-color] hover:bg-paper after:absolute after:inset-x-0 after:-inset-y-1.5 data-[popup-open]:bg-paper"
+				className="relative flex h-8 w-28 items-center gap-1 rounded-xs border border-control-border bg-sheet px-2 text-14 text-ink-1 transition-[background-color] hover:bg-paper after:absolute after:inset-x-0 after:-inset-y-1.5 data-[popup-open]:bg-paper"
 			>
 				<Languages aria-hidden className="size-4 shrink-0 text-ink-3" />
 				<Select.Value className="min-w-0 flex-1 truncate text-left" />
@@ -56,7 +56,7 @@ function LanguageSwitcher({ lang, onLang }: { lang: Lang; onLang: (next: Lang) =
 									key={item.value}
 									value={item.value}
 									lang={item.value}
-									className="flex h-8 cursor-default items-center gap-1.5 px-2 text-14 text-ink-1 outline-none select-none data-[highlighted]:bg-paper"
+									className="flex h-8 cursor-default items-center gap-2 px-2 text-14 text-ink-1 outline-none select-none data-[highlighted]:bg-paper max-sm:h-11"
 								>
 									<span className="flex size-4 shrink-0 items-center justify-center">
 										<Select.ItemIndicator>
@@ -78,6 +78,9 @@ function ThemeToggle({ lang }: { lang: Lang }) {
 	const theme = useTheme();
 	const next = theme === "dark" ? "light" : "dark";
 	const label = t(next === "dark" ? "theme.toDark" : "theme.toLight", {}, lang);
+	// With reduced motion the icon simply swaps; MotionConfig alone would still fade it.
+	const fade = !useReducedMotion();
+	const icon = theme === "dark" ? <Sun aria-hidden className="size-4" /> : <Moon aria-hidden className="size-4" />;
 	// `after:-inset-1.5` widens the 32px button to a 44x44 touch target (6.5) without moving anything.
 	return (
 		<Tooltip label={label}>
@@ -89,11 +92,15 @@ function ThemeToggle({ lang }: { lang: Lang }) {
 				transition={PRESS}
 				className="relative grid size-8 shrink-0 place-items-center rounded-xs border border-control-border bg-sheet text-ink-1 transition-[background-color] hover:bg-paper after:absolute after:-inset-1.5"
 			>
-				<AnimatePresence mode="popLayout" initial={false}>
-					<motion.span key={theme} initial={{ opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.8 }} transition={PRESS} className="flex">
-						{theme === "dark" ? <Sun aria-hidden className="size-4" /> : <Moon aria-hidden className="size-4" />}
-					</motion.span>
-				</AnimatePresence>
+				{fade ? (
+					<AnimatePresence mode="popLayout" initial={false}>
+						<motion.span key={theme} initial={{ opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.8 }} transition={PRESS} className="flex">
+							{icon}
+						</motion.span>
+					</AnimatePresence>
+				) : (
+					<span className="flex">{icon}</span>
+				)}
 			</motion.button>
 		</Tooltip>
 	);

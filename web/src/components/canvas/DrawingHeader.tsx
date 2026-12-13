@@ -9,7 +9,7 @@ import { useCountdown } from "../ui/use-countdown";
 const BUSY: readonly Phase[] = ["resolving", "scouting", "analyzing", "localizing"];
 // Text from 1024px up, icon-only below; each button keeps one width in every state and language.
 const ACTION =
-	"relative inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-xs border border-control-border bg-sheet px-2 text-14 text-ink-1 transition-[background-color] hover:bg-paper after:absolute after:-inset-1.5 disabled:text-ink-3 disabled:hover:bg-sheet max-lg:w-8 max-lg:px-0";
+	"relative inline-flex h-8 shrink-0 items-center justify-center gap-2 rounded-xs border border-control-border bg-sheet px-2 text-14 text-ink-1 transition-[background-color] hover:bg-paper after:absolute after:-inset-1.5 disabled:text-ink-3 disabled:hover:bg-sheet max-lg:w-8 max-lg:px-0";
 
 /** The drawing's header strip: `fullName@sha`, replay or live, and the page actions (V1-05, V1-07, V1-08). */
 export function DrawingHeader({
@@ -39,13 +39,15 @@ export function DrawingHeader({
 	const prompt = chatPrompt(meta?.owner ?? owner, meta?.name ?? repo);
 
 	return (
-		<div className="flex h-12 shrink-0 items-center gap-3 bg-paper px-4 shadow-[inset_0_-1px_0_var(--hairline)] sm:px-6">
-			<h1 className="min-w-0 truncate font-mono text-14 text-ink-1">
+		// One 48px row from 640px up. Narrower, the name and status take the first row whole and the actions the second,
+		// so the drawing's name is never cut.
+		<div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 bg-paper px-4 py-2 shadow-[inset_0_-1px_0_var(--hairline)] sm:h-12 sm:flex-nowrap sm:px-6 sm:py-0">
+			<h1 className="min-w-0 font-mono text-14 text-ink-1 [overflow-wrap:anywhere] sm:truncate">
 				{meta?.fullName ?? `${owner}/${repo}`}
 				{meta && <span className="text-ink-3 tabular-nums">@{meta.commitSha.slice(0, 7)}</span>}
 			</h1>
 			<span className="drawing-label shrink-0">{t(`tour.phase.${run.phase}`, {}, lang)}</span>
-			<div className="ml-auto flex shrink-0 items-center gap-2">
+			<div className="ml-auto flex shrink-0 items-center gap-3 max-sm:basis-full max-sm:justify-end">
 				<Tooltip label={start}>
 					<button type="button" aria-label={start} disabled={!tourReady || touring} onClick={onStartTour} className={`${ACTION} lg:min-w-28`}>
 						<Route aria-hidden className="size-4 shrink-0" />

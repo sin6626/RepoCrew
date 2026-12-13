@@ -143,7 +143,7 @@ function ProfileLink({ name, address, lang }: { name: string; address: string; l
 			target="_blank"
 			rel="noreferrer"
 			aria-label={t("home.crew.profile", { name }, lang)}
-			className="flex items-center gap-1 font-mono text-12 leading-4 text-ink-2 tabular-nums hover:text-ink-1"
+			className="flex items-center gap-1 font-mono text-12 leading-4 text-ink-2 tabular-nums hover:text-ink-1 min-h-6 max-sm:min-h-11"
 		>
 			{shortAddress(address)}
 			<ArrowUpRight aria-hidden className="size-3" />
@@ -156,7 +156,7 @@ function CrewBlock({ lang }: { lang: Lang }) {
 	return (
 		<section aria-label={t("home.crew.title", {}, lang)} className="mt-auto w-full max-w-[380px] self-end rounded-xs border border-node-border bg-sheet">
 			{CREW.map(({ stage, name, Mark, pen }) => (
-				<div key={stage} className="grid h-9 grid-cols-[88px_1fr_auto] items-center border-b border-node-border">
+				<div key={stage} className="grid h-9 grid-cols-[88px_1fr_auto] items-center border-b border-node-border max-sm:h-11">
 					<span className="drawing-label flex h-full items-center border-r border-node-border px-2">{t(`home.crew.${stage}`, {}, lang)}</span>
 					<span className="flex items-center gap-2 px-2 text-14 text-ink-1">
 						<Mark aria-hidden className={`size-2.5 fill-current ${pen}`} strokeWidth={0} />
@@ -167,7 +167,7 @@ function CrewBlock({ lang }: { lang: Lang }) {
 					</span>
 				</div>
 			))}
-			<div className="flex h-9 items-center justify-between px-2">
+			<div className="flex h-9 items-center justify-between px-2 max-sm:h-11">
 				<span className="font-mono text-12 text-ink-3">Coordinator · Fetch.ai</span>
 				<ProfileLink name="Coordinator" address={AGENT_ADDRESSES.coordinator} lang={lang} />
 			</div>

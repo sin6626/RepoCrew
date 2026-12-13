@@ -22,7 +22,23 @@ function ownsKey(target: EventTarget | null, key: string): boolean {
  * then five for the title and narration (longer text scrolls inside). Previous, play and next sit in a fixed column on
  * the panel's left edge, so no title or language moves them. Keys: ← → step, Space plays or pauses, Esc exits.
  */
-export function TourPanel({ state, step, controller, lang, drawerOpen, onExit }: { state: TourState; step: TourStep | null; controller: TourController; lang: Lang; drawerOpen: boolean; onExit: () => void }) {
+export function TourPanel({
+	state,
+	step,
+	controller,
+	lang,
+	compact,
+	drawerOpen,
+	onExit,
+}: {
+	state: TourState;
+	step: TourStep | null;
+	controller: TourController;
+	lang: Lang;
+	compact: boolean;
+	drawerOpen: boolean;
+	onExit: () => void;
+}) {
 	useEffect(() => {
 		function onKey(event: KeyboardEvent) {
 			if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || ownsKey(event.target, event.key)) return;
@@ -41,8 +57,8 @@ export function TourPanel({ state, step, controller, lang, drawerOpen, onExit }:
 	const play = t(state.playing ? "guide.pause" : "guide.play", {}, lang);
 	const fade = useEdgeFade<HTMLDivElement>();
 	return (
-		<section aria-label={t("guide.label", {}, lang)} className="pointer-events-auto flex h-36 w-[440px] max-w-full rounded-xs border border-node-border bg-sheet">
-			<div className="flex w-12 shrink-0 flex-col items-center gap-1 border-r border-node-border py-3">
+		<section aria-label={t("guide.label", {}, lang)} className="pointer-events-auto box-content flex h-36 w-[438px] max-w-[calc(100%-2px)] rounded-xs border border-node-border bg-sheet">
+			<div className="flex w-12 shrink-0 flex-col items-center gap-3 border-r border-node-border py-3">
 				<Tooltip label={t("guide.prev", {}, lang)} side="right">
 					<button type="button" aria-label={t("guide.prev", {}, lang)} disabled={!canGoBack(state)} onClick={controller.prev} className={BUTTON}>
 						<ChevronLeft aria-hidden className="size-4" />
@@ -64,17 +80,24 @@ export function TourPanel({ state, step, controller, lang, drawerOpen, onExit }:
 					<span className="font-mono text-12 text-ink-2 tabular-nums">
 						{state.step} / {TOUR_LENGTH}
 					</span>
-					<span className="flex items-center gap-1.5">
-						{Array.from({ length: TOUR_LENGTH }, (_, index) => index + 1).map((index) => (
-							<button
-								key={index}
-								type="button"
-								aria-label={t("guide.step", { n: index }, lang)}
-								aria-current={index === state.step ? "step" : undefined}
-								onClick={() => controller.goto(index)}
-								className={`relative size-3 rounded-full border border-ink-1 after:absolute after:-inset-1.5 ${index === state.step ? "bg-ink-1" : "bg-transparent"}`}
-							/>
-						))}
+					{/* Index circles jump to a step from 640px up (24px targets, 12px apart). Below that they only show
+					    progress: 44px targets would not fit, and the 44px previous and next buttons do the stepping. */}
+					<span className="flex items-center gap-3">
+						{Array.from({ length: TOUR_LENGTH }, (_, index) => index + 1).map((index) => {
+							const dot = `relative size-3 rounded-full border border-ink-1 ${index === state.step ? "bg-ink-1" : "bg-transparent"}`;
+							return compact ? (
+								<span key={index} aria-hidden className={dot} />
+							) : (
+								<button
+									key={index}
+									type="button"
+									aria-label={t("guide.step", { n: index }, lang)}
+									aria-current={index === state.step ? "step" : undefined}
+									onClick={() => controller.goto(index)}
+									className={`${dot} after:absolute after:-inset-1.5`}
+								/>
+							);
+						})}
 					</span>
 				</div>
 				{/* Five lines for title and narration; longer text scrolls here and fades where it continues. */}
@@ -87,7 +110,7 @@ export function TourPanel({ state, step, controller, lang, drawerOpen, onExit }:
 					)}
 				</div>
 				<Tooltip label={t("guide.exit", {}, lang)}>
-					<button type="button" aria-label={t("guide.exit", {}, lang)} onClick={onExit} className="absolute top-2 right-2 grid size-7 place-items-center rounded-xs text-ink-3 hover:text-ink-1 after:absolute after:-inset-1.5">
+					<button type="button" aria-label={t("guide.exit", {}, lang)} onClick={onExit} className="absolute top-2 right-2 grid size-7 place-items-center rounded-xs text-ink-3 hover:text-ink-1 after:absolute after:-inset-2">
 						<X aria-hidden className="size-4" />
 					</button>
 				</Tooltip>

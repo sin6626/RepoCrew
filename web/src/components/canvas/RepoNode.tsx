@@ -31,7 +31,7 @@ export function RepoNode({ data, selected }: NodeProps<CanvasNode>) {
 	const files = node.files.length === 1 ? t("drawing.filesOne", {}, lang) : t("drawing.files", { n: node.files.length }, lang);
 	return (
 		<div
-			className={`relative flex h-[88px] w-[240px] flex-col rounded-xs border-[1.25px] px-3 pt-2 transition-[border-color,background-color,color] duration-150 ${
+			className={`relative flex h-[88px] w-[240px] flex-col rounded-xs border-[1.25px] px-3 pt-2 transition-[border-color,background-color,color] duration-150 motion-reduce:transition-none ${
 				dim ? "border-dashed border-construction bg-transparent text-ink-3" : "border-node-border bg-sheet text-ink-1"
 			} ${selected ? "shadow-[0_0_0_1px_var(--ink-1)] dark:border-ink-1" : ""}`}
 		>

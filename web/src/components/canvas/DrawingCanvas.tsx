@@ -97,6 +97,8 @@ export function DrawingCanvas({ graph, repo, lang, theme, focus, selectedId, onS
 				zoomOnDoubleClick={false}
 				// Space belongs to the tour (V1-05: play and pause); dragging pans the drawing.
 				panActivationKeyCode={null}
+				// Bottom-center is clear at every width: the zoom controls and the tour panel sit left, the title block right.
+				attributionPosition="bottom-center"
 			>
 				<ArrowMarkers />
 				<Background id="grid-minor" className="rc-grid-minor" variant={BackgroundVariant.Lines} gap={24} />
@@ -117,7 +119,7 @@ function CanvasControls({ lang, fitViewOptions, className }: { lang: Lang; fitVi
 	const reduced = typeof window !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 	const duration = reduced ? 0 : 240;
 	return (
-		<Panel position="bottom-left" className={`!m-4 flex flex-col gap-2 ${className}`}>
+		<Panel position="bottom-left" className={`!m-4 flex flex-col gap-3 ${className}`}>
 			<Tooltip label={t("drawing.zoomIn", {}, lang)} side="right">
 				<button type="button" aria-label={t("drawing.zoomIn", {}, lang)} disabled={zoom >= MAX_ZOOM} onClick={() => void flow.zoomIn({ duration })} className={CONTROL}>
 					<Plus aria-hidden className="size-4" />

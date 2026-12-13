@@ -47,7 +47,7 @@ export function Banners({ run, lang, treeRef }: { run: RepoRun; lang: Lang; tree
 		<ul className="pointer-events-auto flex w-[400px] max-w-full flex-col gap-2">
 			{banners.map((banner) => (
 				<li key={banner.key} role={banner.tone === "alert" ? "alert" : "status"} className="flex gap-2 rounded-xs border border-hairline bg-sheet px-3 py-2 text-12 text-ink-1">
-					{banner.tone === "alert" ? <TriangleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0 text-pen-auditor" /> : <Info aria-hidden className="mt-0.5 size-3.5 shrink-0 text-ink-3" />}
+					<span className="flex h-[1lh] shrink-0 items-center">{banner.tone === "alert" ? <TriangleAlert aria-hidden className="size-3.5 text-pen-auditor" /> : <Info aria-hidden className="size-3.5 text-ink-3" />}</span>
 					<span className="tabular-nums">{banner.text}</span>
 				</li>
 			))}

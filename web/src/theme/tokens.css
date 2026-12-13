@@ -157,6 +157,14 @@
 	::selection {
 		background: color-mix(in srgb, var(--pen-scout) 24%, transparent);
 	}
+	/* Reduced motion: every CSS transition (fades, chevrons, hovers) jumps straight to its end state. */
+	@media (prefers-reduced-motion: reduce) {
+		*,
+		::before,
+		::after {
+			transition-duration: 0s !important;
+		}
+	}
 	h1,
 	h2 {
 		text-wrap: balance;

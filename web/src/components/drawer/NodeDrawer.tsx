@@ -14,13 +14,13 @@ export const DRAWER_WIDTH = 440;
 function NodeList({ ids, graph, onSelect, lang }: { ids: readonly string[]; graph: RepoGraph; onSelect: (nodeId: string) => void; lang: Lang }) {
 	if (!ids.length) return <p className="text-14 text-ink-3">{t("drawer.none", {}, lang)}</p>;
 	return (
-		<ul className="flex flex-wrap gap-1.5">
+		<ul className="flex flex-wrap gap-2">
 			{ids.map((id) => (
 				<li key={id}>
 					<button
 						type="button"
 						onClick={() => onSelect(id)}
-						className="rounded-xs border border-control-border bg-sheet px-2 py-0.5 text-12 text-ink-1 transition-[background-color] hover:bg-paper"
+						className="rounded-xs border border-control-border bg-sheet px-2 py-1 text-12 text-ink-1 transition-[background-color] hover:bg-paper max-sm:min-h-11 max-sm:min-w-11"
 					>
 						{graph.nodes.find((node) => node.id === id)?.data.node.label ?? id}
 					</button>
@@ -72,7 +72,7 @@ export function NodeDrawer({
 					{current && around && (
 						<>
 							<header className="flex shrink-0 items-start gap-3 border-b border-node-border px-5 py-4">
-								<span className="mt-0.5 rounded-xs border border-hairline px-1 font-mono text-11 leading-[14px] tracking-label text-ink-2">{t(`drawing.kind.${current.kind}`, {}, lang)}</span>
+								<span className="mt-1 rounded-xs border border-hairline px-1 font-mono text-11 leading-[14px] tracking-label text-ink-2">{t(`drawing.kind.${current.kind}`, {}, lang)}</span>
 								<Drawer.Title className="min-w-0 flex-1 text-16 font-semibold text-ink-1 [overflow-wrap:anywhere]">{t("drawer.title", { name: current.label }, lang)}</Drawer.Title>
 								<Drawer.Close aria-label={t("drawer.close", {}, lang)} className="relative -mt-1 -mr-2 grid size-8 shrink-0 place-items-center rounded-xs text-ink-2 hover:text-ink-1 after:absolute after:-inset-1.5">
 									<X aria-hidden className="size-4" />
@@ -104,20 +104,20 @@ export function NodeDrawer({
 										<ul className="mt-2 space-y-3">
 											{notes.map(({ finding, mark }) => (
 												<li key={finding.id} className="grid grid-cols-[28px_1fr] gap-x-1">
-													<span className="pt-0.5 font-mono text-11 leading-4">
+													<span className="font-mono text-11 leading-5">
 														{mark === null ? <Check aria-hidden className="size-3.5 text-approve-green" strokeWidth={3} /> : <span className="text-pen-auditor">△{mark}</span>}
 													</span>
 													<span className="min-w-0">
 														<AgentText text={finding.title} className="block text-14 font-medium text-ink-1" />
-														<AgentText text={finding.detail} className="mt-0.5 block text-12 text-ink-2" />
+														<AgentText text={finding.detail} className="mt-1 block text-12 text-ink-2" />
 														{repo &&
 															finding.evidence.map((ref) => (
-																<a key={`${ref.path}${lineAnchor(ref)}`} href={fileUrl(repo, ref)} target="_blank" rel="noreferrer" className="mt-0.5 flex items-start gap-1 font-mono text-11 text-ink-2 hover:text-ink-1">
+																<a key={`${ref.path}${lineAnchor(ref)}`} href={fileUrl(repo, ref)} target="_blank" rel="noreferrer" className="flex min-h-6 items-center gap-1 font-mono text-11 text-ink-2 hover:text-ink-1 max-sm:min-h-11">
 																	<span className="[overflow-wrap:anywhere]">
 																		{ref.path}
 																		{lineAnchor(ref).replace("#L", ":").replace("-L", "–")}
 																	</span>
-																	<ArrowUpRight aria-hidden className="mt-0.5 size-3 shrink-0" />
+																	<span className="flex h-[1lh] shrink-0 items-center"><ArrowUpRight aria-hidden className="size-3" /></span>
 																</a>
 															))}
 													</span>
@@ -137,7 +137,7 @@ export function NodeDrawer({
 													<div className="flex items-start justify-between gap-3">
 														<span className="min-w-0 font-mono text-12 text-ink-1 [overflow-wrap:anywhere]">{file.path}</span>
 														{repo && (
-															<a href={fileUrl(repo, file)} target="_blank" rel="noreferrer" className="flex shrink-0 items-center gap-1 text-12 text-ink-2 hover:text-ink-1">
+															<a href={fileUrl(repo, file)} target="_blank" rel="noreferrer" className="flex min-h-6 shrink-0 items-center gap-1 text-12 text-ink-2 hover:text-ink-1 max-sm:min-h-11">
 																{t("drawer.openOnGitHub", {}, lang)}
 																<ArrowUpRight aria-hidden className="size-3" />
 															</a>

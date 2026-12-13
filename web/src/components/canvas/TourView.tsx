@@ -1,5 +1,5 @@
 import { ReactFlowProvider, useReactFlow } from "@xyflow/react";
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { buildGraph, NODE_WIDTH } from "../../lib/graph";
 import type { Lang } from "../../lib/i18n";
@@ -58,12 +58,14 @@ export default function TourView(props: { owner: string; repo: string; run: Repo
 function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: string; run: RepoRun; lang: Lang; treeRef: string | null }) {
 	const theme = useTheme();
 	const compact = useCompact();
+	const still = useReducedMotion();
 	const flow = useReactFlow();
 	const { state: tour, controller } = useTour();
 	const graph = useMemo(() => (run.map ? buildGraph({ map: run.map, audit: run.audit, excerpts: run.analysis?.excerpts }) : null), [run.map, run.audit, run.analysis]);
 	const revisions = useMemo(() => (run.audit ? numberFindings(run.audit) : []), [run.audit]);
 	const marks = useMemo(() => (run.map && run.audit ? revisionMarks(revisions) : null), [run.map, run.audit, revisions]);
 	const [picked, setPicked] = useState<string | null>(null);
+	const [expanded, setExpanded] = useState<"revisions" | "titleblock" | null>(null);
 	const selected = (picked && graph?.nodes.find((node) => node.id === picked)) || null;
 	const step = currentStep(run.map, tour);
 	// The drawer's neighborhood wins over the tour step: a node clicked mid-tour shows its own up- and downstream.
@@ -144,15 +146,31 @@ function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: 
 	}, [controller, flow]);
 
 	const repoMeta = run.analysis?.repo ?? run.scout?.repo ?? null;
-	const revisionTable = <Revisions run={run} revisions={revisions} repo={repoMeta} lang={lang} compact={compact} onOpenNode={graph ? select : null} />;
+	// Below 640px the tour panel and the bottom sheet need the room: expanded panels fold away when either opens, and
+	// what sits under the sheet (zoom controls, title row) steps aside while it is open.
+	// The revision table and the title block also take turns there: opening one folds the other.
+	const crowded = compact && (tour.active || selected !== null);
+	const sheetOpen = compact && selected !== null;
+	const revisionTable = (
+		<Revisions
+			run={run}
+			revisions={revisions}
+			repo={repoMeta}
+			lang={lang}
+			compact={compact}
+			collapse={crowded || (compact && expanded === "titleblock")}
+			onExpand={() => setExpanded("revisions")}
+			onOpenNode={graph ? select : null}
+		/>
+	);
 
 	return (
 		<main className="flex h-[calc(100dvh-48px)] flex-col">
 			<DrawingHeader run={run} owner={owner} repo={repo} lang={lang} tourReady={Boolean(graph) && TOUR_READY.includes(run.phase)} touring={tour.active} onStartTour={startTour} />
 			<div ref={canvas} className="relative min-h-0 flex-1 overflow-hidden">
 				{graph ? (
-					// Cached results only fade in, at most 200ms (PRD 5.8, P7).
-					<motion.div key={structure} className="absolute inset-0" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.16 }}>
+					// Cached results only fade in, at most 200ms (PRD 5.8, P7); with reduced motion they just appear.
+					<motion.div key={structure} className="absolute inset-0" initial={still ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.16 }}>
 						<DrawingCanvas
 							graph={graph}
 							repo={`${owner}/${repo}`}
@@ -163,8 +181,8 @@ function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: 
 							onSelect={select}
 							fitViewOptions={fitViewOptions}
 							marks={marks}
-							controlsHidden={tour.active}
-							controlsClassName="max-sm:!mb-16"
+							controlsHidden={tour.active || sheetOpen}
+							controlsClassName="max-sm:!mb-[72px]"
 						/>
 					</motion.div>
 				) : (
@@ -183,12 +201,14 @@ function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: 
 						{revisionTable}
 					</div>
 				)}
-				<div data-overlay className="pointer-events-none absolute right-4 bottom-4 max-sm:left-4">
-					<TitleBlock run={run} owner={owner} repo={repo} lang={lang} />
-				</div>
-				{tour.active && (
-					<div data-overlay className="pointer-events-none absolute bottom-4 left-4 max-sm:right-4 max-sm:bottom-[68px]">
-						<TourPanel state={tour} step={step} controller={controller} lang={lang} drawerOpen={selected !== null} onExit={exitTour} />
+				{!sheetOpen && (
+					<div data-overlay className="pointer-events-none absolute right-4 bottom-4 max-sm:bottom-5 max-sm:left-4">
+						<TitleBlock run={run} owner={owner} repo={repo} lang={lang} collapse={crowded || (compact && expanded === "revisions")} onExpand={() => setExpanded("titleblock")} />
+					</div>
+				)}
+				{tour.active && !sheetOpen && (
+					<div data-overlay className="pointer-events-none absolute bottom-4 left-4 max-sm:right-4 max-sm:bottom-[72px]">
+						<TourPanel state={tour} step={step} controller={controller} lang={lang} compact={compact} drawerOpen={selected !== null} onExit={exitTour} />
 					</div>
 				)}
 			</div>

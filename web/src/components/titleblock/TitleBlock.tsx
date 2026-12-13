@@ -63,14 +63,32 @@ const TONE = { ink: "text-ink-1", muted: "text-ink-3", alert: "text-pen-auditor"
  * number `fullName@sha`, replay or live, and the Coordinator. The grid lines are the title block's own ruling.
  * Below 640px it folds into one bottom row; the toggle opens the full block above it.
  */
-export function TitleBlock({ run, owner, repo, lang }: { run: RepoRun; owner: string; repo: string; lang: Lang }) {
+export function TitleBlock({
+	run,
+	owner,
+	repo,
+	lang,
+	collapse = false,
+	onExpand,
+}: {
+	run: RepoRun;
+	owner: string;
+	repo: string;
+	lang: Lang;
+	collapse?: boolean;
+	onExpand?: () => void;
+}) {
 	const elapsed = useLiveElapsed(run);
 	const [open, setOpen] = useState(false);
+	// 375px: the expanded block folds back when the tour, the drawer or the revision table opens.
+	useEffect(() => {
+		if (collapse) setOpen(false);
+	}, [collapse]);
 	const meta = run.analysis?.repo ?? run.scout?.repo ?? null;
 	const sheet = `${meta?.fullName ?? `${owner}/${repo}`}${meta ? `@${meta.commitSha.slice(0, 7)}` : ""}`;
 	const coverage = (run.analysis?.scout ?? run.scout)?.coverage;
-	// Short date and time: a 380px block has no room for the long form, and replays are recent.
-	const createdAt = run.analysis ? new Intl.DateTimeFormat(lang, { dateStyle: "short", timeStyle: "short" }).format(new Date(run.analysis.createdAt)) : null;
+	// Short date and 24-hour time: a 380px block has no room for the long form, and replays are recent.
+	const createdAt = run.analysis ? new Intl.DateTimeFormat(lang, { dateStyle: "short", timeStyle: "short", hourCycle: "h23" }).format(new Date(run.analysis.createdAt)) : null;
 	const when = run.isLive ? t("titleblock.live", {}, lang) : createdAt ? t("titleblock.replayAt", { time: createdAt }, lang) : null;
 	const cells = Object.fromEntries(STAGES.map((stage) => [stage, timeCell(run.stages[stage], run, elapsed(stage), lang)])) as Record<StageName, Cell>;
 
@@ -81,13 +99,13 @@ export function TitleBlock({ run, owner, repo, lang }: { run: RepoRun; owner: st
 					const view = run.stages[stage];
 					const cell = cells[stage];
 					return (
-						<div key={stage} data-stage={stage} data-status={view.status} className="grid h-9 grid-cols-[44px_92px_1fr_60px_68px] items-center border-b border-node-border">
-							<span className="drawing-label flex h-full items-center border-r border-node-border px-2">{t(`titleblock.role.${stage}`, {}, lang)}</span>
-							<span className="flex h-full items-center gap-1.5 border-r border-node-border px-2 font-sans text-14 text-ink-1">
+						<div key={stage} data-stage={stage} data-status={view.status} className="grid h-9 grid-cols-[40px_92px_1fr_68px_68px] items-center border-b border-node-border max-sm:h-11">
+							<span className="drawing-label flex h-full items-center border-r border-node-border pr-1 pl-2 whitespace-nowrap">{t(`titleblock.role.${stage}`, {}, lang)}</span>
+							<span className="flex h-full items-center gap-2 border-r border-node-border px-2 font-sans text-14 text-ink-1">
 								<CrewMark stage={stage} />
 								{CREW[stage].name}
 							</span>
-							<span className="flex h-full min-w-0 items-center justify-between border-r border-node-border pr-1 pl-2 text-ink-2">
+							<span className="flex h-full min-w-0 items-center justify-between border-r border-node-border pr-1 pl-1 text-ink-2">
 								<span className="truncate leading-4">
 									<span className="max-sm:hidden">{shortAddress(view.agentAddress)}</span>
 									<span className="sm:hidden">…{view.agentAddress.slice(-3)}</span>
@@ -96,34 +114,35 @@ export function TitleBlock({ run, owner, repo, lang }: { run: RepoRun; owner: st
 									text={view.agentAddress}
 									label={t("titleblock.copyAddress", { name: CREW[stage].name }, lang)}
 									copiedLabel={t("titleblock.copied", {}, lang)}
-									className="relative grid size-5 shrink-0 place-items-center rounded-xs text-ink-3 hover:text-ink-1 after:absolute after:-inset-2"
+									className="relative grid size-5 shrink-0 place-items-center rounded-xs text-ink-3 hover:text-ink-1 after:absolute after:-inset-1 max-sm:after:-inset-3"
 								/>
 							</span>
-							<span className={`flex h-full items-center justify-end border-r border-node-border px-1.5 tabular-nums ${TONE[cell.tone]}`}>{cell.text}</span>
+							<span className={`flex h-full items-center justify-end border-r border-node-border pr-2 pl-1 whitespace-nowrap tabular-nums ${TONE[cell.tone]}`}>{cell.text}</span>
 							<span title={view.model ?? undefined} className="truncate px-1 text-ink-2">
 								{view.model ?? "—"}
 							</span>
 						</div>
 					);
 				})}
-				<div className="flex h-9 items-center justify-between gap-3 border-b border-node-border px-2">
+				{/* The two footer rows wrap rather than cut: long repository names and every locale's date stay whole. */}
+				<div className="flex min-h-9 flex-wrap items-center justify-between gap-x-3 border-b border-node-border px-2 py-1">
 					<span className="flex min-w-0 items-baseline gap-2">
 						<span className="drawing-label shrink-0">{t("titleblock.sheet", {}, lang)}</span>
-						<span className="truncate text-12 text-ink-1">{sheet}</span>
+						<span className="text-12 text-ink-1 [overflow-wrap:anywhere]">{sheet}</span>
 					</span>
 					<a
 						href={agentProfileUrl(AGENT_ADDRESSES.coordinator)}
 						target="_blank"
 						rel="noreferrer"
 						aria-label={t("home.crew.profile", { name: "Coordinator" }, lang)}
-						className="flex shrink-0 items-center gap-1 text-ink-2 hover:text-ink-1"
+						className="flex min-h-6 shrink-0 items-center gap-1 text-ink-2 hover:text-ink-1 max-sm:min-h-11"
 					>
 						Coordinator
 						<ArrowUpRight aria-hidden className="size-3" />
 					</a>
 				</div>
-				<div className="flex h-9 items-center justify-between gap-3 px-2 tabular-nums max-sm:h-auto max-sm:flex-col max-sm:items-start max-sm:gap-0.5 max-sm:py-2">
-					<span className="truncate text-ink-2">{when ?? "—"}</span>
+				<div className="flex min-h-9 flex-wrap items-center justify-between gap-x-3 gap-y-1 px-2 py-2 tabular-nums max-sm:flex-col max-sm:items-start">
+					<span className="text-ink-2">{when ?? "—"}</span>
 					{coverage && (
 						<span className="shrink-0 text-ink-3">{t("titleblock.coverage", { kept: formatNumber(coverage.keptFiles, lang), total: formatNumber(coverage.totalFiles, lang), excerpt: formatNumber(coverage.excerptFiles, lang) }, lang)}</span>
 					)}
@@ -135,11 +154,14 @@ export function TitleBlock({ run, owner, repo, lang }: { run: RepoRun; owner: st
 				type="button"
 				aria-expanded={open}
 				aria-label={t(open ? "titleblock.collapse" : "titleblock.expand", {}, lang)}
-				onClick={() => setOpen((value) => !value)}
+				onClick={() => {
+					if (!open) onExpand?.();
+					setOpen(!open);
+				}}
 				className={`flex h-11 w-full items-center gap-3 rounded-xs border border-node-border bg-sheet px-3 sm:hidden ${open ? "rounded-t-none" : ""}`}
 			>
 				{STAGES.map((stage) => (
-					<span key={stage} className={`flex items-center gap-1.5 whitespace-nowrap tabular-nums ${TONE[cells[stage].tone]}`}>
+					<span key={stage} className={`flex items-center gap-2 whitespace-nowrap tabular-nums ${TONE[cells[stage].tone]}`}>
 						<CrewMark stage={stage} />
 						{cells[stage].text}
 					</span>

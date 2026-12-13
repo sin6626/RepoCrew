@@ -1,5 +1,5 @@
 import { ArrowUpRight, Check, ChevronUp, Triangle } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { actionKey, recoveryFor } from "../../lib/errors";
 import { t, type Lang } from "../../lib/i18n";
 import { fileUrl, lineAnchor, type PinnedRepo } from "../../lib/links";
@@ -21,6 +21,8 @@ export function Revisions({
 	repo,
 	lang,
 	compact,
+	collapse,
+	onExpand,
 	onOpenNode,
 }: {
 	run: RepoRun;
@@ -28,9 +30,15 @@ export function Revisions({
 	repo: PinnedRepo | null;
 	lang: Lang;
 	compact: boolean;
+	/** Folds the table when this turns true (375px: the tour, the drawer or the title block opened); the user can open it again. */
+	collapse: boolean;
+	onExpand: () => void;
 	onOpenNode: ((nodeId: string) => void) | null;
 }) {
 	const [open, setOpen] = useState(!compact);
+	useEffect(() => {
+		if (collapse) setOpen(false);
+	}, [collapse]);
 	const fade = useEdgeFade<HTMLDivElement>();
 	const auditor = run.stages.auditor;
 	const failed = !run.audit && (auditor.status === "failed" || auditor.status === "timeout");
@@ -47,22 +55,22 @@ export function Revisions({
 				<h2 className="drawing-label">{t("revisions.title", {}, lang)}</h2>
 				{run.audit && (
 					<span className="flex items-center gap-2 font-mono text-11 tabular-nums">
-						<span className="flex items-center gap-0.5 text-pen-auditor">
+						<span className="flex items-center gap-1 text-pen-auditor">
 							<Triangle aria-hidden className="size-2.5" strokeWidth={2.5} />
 							{risks}
 						</span>
-						<span className="flex items-center gap-0.5 text-approve-green">
+						<span className="flex items-center gap-1 text-approve-green">
 							<Check aria-hidden className="size-3" strokeWidth={3} />
 							{highlights}
 						</span>
 					</span>
 				)}
-				<span className="ml-auto flex items-center gap-1">
+				<span className="ml-auto flex items-center gap-4">
 					{canRetry && (
 						<button
 							type="button"
 							onClick={run.retryAuditor}
-							className="relative h-7 min-w-16 rounded-xs border border-ink-1 bg-ink-1 px-2 text-12 font-medium text-paper after:absolute after:-inset-1"
+							className="relative h-7 min-w-16 rounded-xs border border-ink-1 bg-ink-1 px-2 text-12 font-medium text-paper after:absolute after:-inset-2"
 						>
 							{t(actionKey("retry"), {}, lang)}
 						</button>
@@ -71,8 +79,11 @@ export function Revisions({
 						type="button"
 						aria-expanded={open}
 						aria-label={t(open ? "revisions.collapse" : "revisions.expand", {}, lang)}
-						onClick={() => setOpen((value) => !value)}
-						className="relative grid size-7 place-items-center rounded-xs text-ink-3 hover:text-ink-1 after:absolute after:-inset-1.5"
+						onClick={() => {
+							if (!open) onExpand();
+							setOpen(!open);
+						}}
+						className="relative grid size-8 place-items-center rounded-xs text-ink-3 hover:text-ink-1 after:absolute after:-inset-1.5"
 					>
 						<ChevronUp aria-hidden className={`size-4 transition-transform ${open ? "" : "rotate-180"}`} />
 					</button>
@@ -97,7 +108,7 @@ export function Revisions({
 							{revisions.map(({ finding, mark }) => {
 								const nodeId = finding.nodeIds?.[0];
 								return (
-									<li key={finding.id} className="grid grid-cols-[28px_1fr] gap-x-1 border-b border-hairline px-2 py-1.5 last:border-b-0">
+									<li key={finding.id} className="grid grid-cols-[28px_1fr] gap-x-1 border-b border-hairline px-2 py-2 last:border-b-0">
 										<span className="font-mono text-11 leading-5 tabular-nums">
 											{mark === null ? (
 												<Check aria-hidden className="size-3.5 text-approve-green" strokeWidth={3} />
@@ -108,16 +119,16 @@ export function Revisions({
 										<span className="min-w-0">
 											{/* One line per finding as in 6.6 (severity, category, title), wrapping rather than cutting; evidence below. */}
 											<span className="block text-14 leading-5 text-ink-1">
-												{finding.severity && <span className={`mr-1.5 font-mono text-11 ${finding.severity === "high" ? "text-pen-auditor" : "text-ink-2"}`}>{t(`revisions.severity.${finding.severity}`, {}, lang)}</span>}
-												<span className="mr-1.5 text-11 text-ink-3">{t(`revisions.category.${finding.category}`, {}, lang)}</span>
+												{finding.severity && <span className={`mr-2 font-mono text-11 ${finding.severity === "high" ? "text-pen-auditor" : "text-ink-2"}`}>{t(`revisions.severity.${finding.severity}`, {}, lang)}</span>}
+												<span className="mr-2 text-11 text-ink-3">{t(`revisions.category.${finding.category}`, {}, lang)}</span>
 												{nodeId && onOpenNode ? (
-													<button type="button" onClick={() => onOpenNode(nodeId)} className="text-left hover:underline hover:underline-offset-4">
+													<button type="button" onClick={() => onOpenNode(nodeId)} className="relative text-left after:absolute after:inset-x-0 after:-top-1 after:bottom-0 hover:underline hover:underline-offset-4 max-sm:flex max-sm:min-h-11 max-sm:w-full max-sm:items-center">
 														<AgentText text={finding.title} />
 													</button>
 												) : (
 													<AgentText text={finding.title} />
 												)}
-												{!finding.nodeIds?.length && <span className="ml-1.5 text-11 text-ink-3">{t("revisions.offMap", {}, lang)}</span>}
+												{!finding.nodeIds?.length && <span className="ml-2 text-11 text-ink-3">{t("revisions.offMap", {}, lang)}</span>}
 											</span>
 											{repo && finding.evidence.length > 0 && (
 												<span className="flex flex-col">
@@ -127,13 +138,13 @@ export function Revisions({
 															href={fileUrl(repo, ref)}
 															target="_blank"
 															rel="noreferrer"
-															className="flex min-w-0 items-start gap-1 font-mono text-11 text-ink-2 hover:text-ink-1"
+															className="flex min-h-6 min-w-0 items-center gap-1 font-mono text-11 text-ink-2 hover:text-ink-1 max-sm:min-h-11"
 														>
 															<span className="[overflow-wrap:anywhere]">
 																{ref.path}
 																{lineAnchor(ref).replace("#L", ":").replace("-L", "–")}
 															</span>
-															<ArrowUpRight aria-hidden className="mt-0.5 size-3 shrink-0" />
+															<span className="flex h-[1lh] shrink-0 items-center"><ArrowUpRight aria-hidden className="size-3" /></span>
 														</a>
 													))}
 												</span>
