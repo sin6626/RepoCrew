@@ -76,3 +76,85 @@ def language_ok(texts: Iterable[str], lang: Lang) -> bool:
 	if lang == "ja":
 		return kana >= 0.15
 	return hangul >= 0.20
+
+
+NATIVE_NAMES: dict[Lang, str] = {"en": "English", "zh": "中文", "ja": "日本語", "ko": "한국어"}
+
+_STAGE_LINES: dict[str, dict[Lang, str]] = {
+	"scout_started": {
+		"en": "Reading `{repo}@{sha}` from GitHub.",
+		"zh": "正在从 GitHub 读取 `{repo}@{sha}`。",
+		"ja": "GitHub から `{repo}@{sha}` を読み込んでいます。",
+		"ko": "GitHub에서 `{repo}@{sha}`를 읽는 중입니다.",
+	},
+	"scout_done": {
+		"en": "Read `{repo}@{sha}`: {files} files, {language} {share}, entry `{entry}`.",
+		"zh": "已读取 `{repo}@{sha}`：{files} 个文件，{language} 占 {share}，入口 `{entry}`。",
+		"ja": "`{repo}@{sha}` を読みました。ファイル {files} 件、{language} {share}、入口は `{entry}` です。",
+		"ko": "`{repo}@{sha}`를 읽었습니다. 파일 {files}개, {language} {share}, 진입점 `{entry}`.",
+	},
+	"architect_started": {
+		"en": "Drawing the system map from the source.",
+		"zh": "正在根据源码绘制系统图。",
+		"ja": "ソースからシステムマップを描いています。",
+		"ko": "소스로 시스템 맵을 그리는 중입니다.",
+	},
+	"auditor_started": {
+		"en": "Reviewing the same source for highlights and risks.",
+		"zh": "正在审查同一批源码的亮点和风险。",
+		"ja": "同じソースの良い点とリスクをレビューしています。",
+		"ko": "같은 소스의 장점과 위험을 검토하는 중입니다.",
+	},
+	"architect_done": {
+		"en": "{headline} {nodes} modules, {edges} data flows.",
+		"zh": "{headline} 共 {nodes} 个模块，{edges} 条数据流。",
+		"ja": "{headline} モジュール {nodes} 個、データフロー {edges} 本。",
+		"ko": "{headline} 모듈 {nodes}개, 데이터 흐름 {edges}개.",
+	},
+	"auditor_done": {
+		"en": "{headline} {highlights} highlights, {risks} risks.",
+		"zh": "{headline} 亮点 {highlights} 条，风险 {risks} 条。",
+		"ja": "{headline} 良い点 {highlights} 件、リスク {risks} 件。",
+		"ko": "{headline} 장점 {highlights}개, 위험 {risks}개.",
+	},
+	"architect_localize_started": {
+		"en": "Translating the map into {language}.",
+		"zh": "正在把系统图翻译成{language}。",
+		"ja": "システムマップを{language}に翻訳しています。",
+		"ko": "시스템 맵을 {language}로 번역하는 중입니다.",
+	},
+	"auditor_localize_started": {
+		"en": "Translating the review into {language}.",
+		"zh": "正在把评审翻译成{language}。",
+		"ja": "レビューを{language}に翻訳しています。",
+		"ko": "리뷰를 {language}로 번역하는 중입니다.",
+	},
+	"architect_localize_done": {
+		"en": "Map translated: {nodes} modules, {edges} data flows.",
+		"zh": "系统图已翻译：{nodes} 个模块，{edges} 条数据流。",
+		"ja": "システムマップを翻訳しました。モジュール {nodes} 個、データフロー {edges} 本。",
+		"ko": "시스템 맵 번역 완료: 모듈 {nodes}개, 데이터 흐름 {edges}개.",
+	},
+	"auditor_localize_done": {
+		"en": "Review translated: {findings} findings.",
+		"zh": "评审已翻译：{findings} 条发现。",
+		"ja": "レビューを翻訳しました。指摘 {findings} 件。",
+		"ko": "리뷰 번역 완료: 지적 {findings}개.",
+	},
+	"timeout": {
+		"en": "{agent} did not answer within {seconds} seconds.",
+		"zh": "{agent} 在 {seconds} 秒内没有回应。",
+		"ja": "{agent} は {seconds} 秒以内に応答しませんでした。",
+		"ko": "{agent}가 {seconds}초 안에 응답하지 않았습니다.",
+	},
+	"failed": {
+		"en": "{agent} could not finish: {error}.",
+		"zh": "{agent} 未能完成：{error}。",
+		"ja": "{agent} は完了できませんでした：{error}。",
+		"ko": "{agent}가 완료하지 못했습니다: {error}.",
+	},
+}
+
+
+def stage_line(key: str, lang: Lang, **values) -> str:
+	return _STAGE_LINES[key][lang].format(**values)

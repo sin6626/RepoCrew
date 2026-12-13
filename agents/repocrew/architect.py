@@ -1,9 +1,22 @@
 import json
+from dataclasses import replace
+
+from uagents import Agent, Context, Protocol
 
 from repocrew import prompts
-from repocrew.llm import LLM, Completion, strict_json_schema, texts_schema
-from repocrew.models import ArchitectureMap, Lang, RepoSnapshot
-from repocrew.validate import InvalidOutput, localize, localized_texts, repair_map
+from repocrew.config import Settings, load_settings, use_certifi_ca_bundle
+from repocrew.llm import LLM, Completion, LLMError, endpoints_from_env, strict_json_schema, texts_schema
+from repocrew.models import (
+	ArchitectRequest,
+	ArchitectResponse,
+	ArchitectureMap,
+	Lang,
+	LocalizeRequest,
+	LocalizeResponse,
+	RepoSnapshot,
+)
+from repocrew.runtime import specialist_agent, use_fresh_event_loop
+from repocrew.validate import InvalidOutput, checked_texts, localized_texts, repair_map, with_texts
 
 MAP_SCHEMA = strict_json_schema(ArchitectureMap)
 MAP_MAX_TOKENS = 2500
@@ -17,15 +30,19 @@ async def generate_map(llm: LLM, snapshot: RepoSnapshot, lang: Lang) -> Completi
 	return await llm.complete(prompts.architect_messages(snapshot, lang), "ArchitectureMap", MAP_SCHEMA, MAP_MAX_TOKENS, parse)
 
 
-async def localize_map(llm: LLM, source: ArchitectureMap, from_lang: Lang, lang: Lang) -> Completion[ArchitectureMap]:
-	texts = localized_texts(source)
+async def translate_texts(llm: LLM, texts: dict[str, str], from_lang: Lang, lang: Lang) -> Completion[dict[str, str]]:
 	return await llm.complete(
 		prompts.localize_messages(texts, from_lang, lang),
 		"LocalizedTexts",
 		texts_schema(texts),
 		LOCALIZE_MAX_TOKENS,
-		lambda text: localize(source, parse_texts(text), lang),
+		lambda text: checked_texts(parse_texts(text), texts.keys(), lang),
 	)
+
+
+async def localize_map(llm: LLM, source: ArchitectureMap, from_lang: Lang, lang: Lang) -> Completion[ArchitectureMap]:
+	completion = await translate_texts(llm, localized_texts(source), from_lang, lang)
+	return replace(completion, value=with_texts(source, completion.value))
 
 
 def parse_texts(text: str) -> dict[str, str]:
@@ -33,3 +50,46 @@ def parse_texts(text: str) -> dict[str, str]:
 	if not isinstance(texts, dict) or not all(isinstance(value, str) for value in texts.values()):
 		raise InvalidOutput("localized output is not a flat object of strings", retryable=True)
 	return texts
+
+
+async def answer_map(llm: LLM, request: ArchitectRequest) -> ArchitectResponse:
+	try:
+		completion = await generate_map(llm, request.snapshot, request.lang)
+	except LLMError as error:
+		return ArchitectResponse(runId=request.runId, error=error.code, model=error.model, provider=error.provider)
+	return ArchitectResponse(runId=request.runId, map=completion.value, model=completion.model, provider=completion.provider)
+
+
+async def answer_localize(llm: LLM, request: LocalizeRequest) -> LocalizeResponse:
+	try:
+		completion = await translate_texts(llm, request.texts, request.fromLang, request.lang)
+	except LLMError as error:
+		return LocalizeResponse(runId=request.runId, error=error.code, model=error.model, provider=error.provider)
+	return LocalizeResponse(runId=request.runId, texts=completion.value, model=completion.model, provider=completion.provider)
+
+
+def build_agent(settings: Settings) -> Agent:
+	llm = LLM(*endpoints_from_env())
+	agent = specialist_agent("architect", settings)
+	protocol = Protocol(name="repocrew-architect", version="1.0.0")
+
+	@protocol.on_message(ArchitectRequest, replies=ArchitectResponse)
+	async def handle_map(ctx: Context, sender: str, request: ArchitectRequest) -> None:
+		await ctx.send(sender, await answer_map(llm, request))
+
+	@protocol.on_message(LocalizeRequest, replies=LocalizeResponse)
+	async def handle_localize(ctx: Context, sender: str, request: LocalizeRequest) -> None:
+		await ctx.send(sender, await answer_localize(llm, request))
+
+	@agent.on_event("shutdown")
+	async def close(ctx: Context) -> None:
+		await llm.aclose()
+
+	agent.include(protocol)
+	return agent
+
+
+if __name__ == "__main__":
+	use_certifi_ca_bundle()
+	use_fresh_event_loop()
+	build_agent(load_settings()).run()

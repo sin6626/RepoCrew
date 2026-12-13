@@ -809,6 +809,9 @@
 				"repo": {
 					"$ref": "#/definitions/RepoRef"
 				},
+				"sha": {
+					"type": "string"
+				},
 				"lang": {
 					"enum": [
 						"zh",
@@ -822,6 +825,7 @@
 			"required": [
 				"runId",
 				"repo",
+				"sha",
 				"lang"
 			]
 		},

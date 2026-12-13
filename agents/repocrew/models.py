@@ -211,6 +211,7 @@ class StageEvent(Contract):
 class ScoutRequest(Contract):
 	runId: str
 	repo: RepoRef
+	sha: str
 	lang: Lang
 
 

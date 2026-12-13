@@ -75,7 +75,7 @@ def samples(snapshot: RepoSnapshot, analysis: Analysis) -> list:
 		analysis.stages[0],
 		analysis,
 		*(StageEvent.parse_obj(event) for event in events),
-		ScoutRequest(runId="r1", repo=ref, lang="en"),
+		ScoutRequest(runId="r1", repo=ref, sha=snapshot.repo.commitSha, lang="en"),
 		ScoutResponse(runId="r1", snapshot=snapshot, lines=["Read pallets/flask"]),
 		ScoutResponse(runId="r1", error="repo_no_code", lines=[]),
 		ArchitectRequest(runId="r1", snapshot=snapshot, lang="ja"),

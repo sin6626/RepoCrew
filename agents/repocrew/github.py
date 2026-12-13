@@ -90,11 +90,11 @@ class GitHub:
 
 	async def resolve_head(self, repo: RepoRef, usage: Usage) -> str:
 		check_repo(repo)
-		commit = await self.rest(f"/repos/{quote(repo.owner)}/{quote(repo.name)}/commits/HEAD", usage)
+		commit = await self.rest(f"/repos/{quote(repo.owner, safe='')}/{quote(repo.name, safe='')}/commits/HEAD", usage)
 		return commit["sha"]
 
 	async def repo_meta(self, repo: RepoRef, usage: Usage) -> RepoMetaData:
-		data = await self.rest(f"/repos/{quote(repo.owner)}/{quote(repo.name)}", usage)
+		data = await self.rest(f"/repos/{quote(repo.owner, safe='')}/{quote(repo.name, safe='')}", usage)
 		return RepoMetaData(
 			full_name=data["full_name"],
 			default_branch=data["default_branch"],
@@ -103,11 +103,11 @@ class GitHub:
 		)
 
 	async def languages(self, repo: RepoRef, usage: Usage) -> dict[str, int]:
-		return await self.rest(f"/repos/{quote(repo.owner)}/{quote(repo.name)}/languages", usage)
+		return await self.rest(f"/repos/{quote(repo.owner, safe='')}/{quote(repo.name, safe='')}/languages", usage)
 
 	async def tree(self, repo: RepoRef, sha: str, usage: Usage) -> Tree:
 		data = await self.rest(
-			f"/repos/{quote(repo.owner)}/{quote(repo.name)}/git/trees/{quote(sha)}",
+			f"/repos/{quote(repo.owner, safe='')}/{quote(repo.name, safe='')}/git/trees/{quote(sha, safe='')}",
 			usage,
 			params={"recursive": "1"},
 		)
@@ -120,7 +120,8 @@ class GitHub:
 		response = await self._send(url)
 		remaining = response.headers.get("x-ratelimit-remaining")
 		if remaining is not None:
-			usage.rate_limit_remaining = int(remaining)
+			value = int(remaining)
+			usage.rate_limit_remaining = value if usage.rate_limit_remaining is None else min(usage.rate_limit_remaining, value)
 		if response.status_code != 200:
 			raise _error_for(response)
 		if usage.rate_limit_remaining is not None and usage.rate_limit_remaining < self.rate_limit_floor:
@@ -132,7 +133,7 @@ class GitHub:
 		return response.json()
 
 	async def raw(self, repo: RepoRef, sha: str, path: str, prefix_bytes: int | None = None) -> bytes | None:
-		url = httpx.URL(f"https://{RAW_HOST}/{quote(repo.owner)}/{quote(repo.name)}/{quote(sha)}/{quote_path(path)}")
+		url = httpx.URL(f"https://{RAW_HOST}/{quote(repo.owner, safe='')}/{quote(repo.name, safe='')}/{quote(sha, safe='')}/{quote_path(path)}")
 		for _ in range(MAX_REDIRECTS + 1):
 			require_safe_url(url)
 			headers = {"Range": f"bytes=0-{prefix_bytes - 1}"} if prefix_bytes else None

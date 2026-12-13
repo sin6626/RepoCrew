@@ -238,6 +238,7 @@ export interface StageEvent {
 export interface ScoutRequest {
 	runId: string;
 	repo: RepoRef;
+	sha: string;
 	lang: "zh" | "en" | "ja" | "ko";
 }
 /**

@@ -8,6 +8,8 @@ from collections import Counter
 from datetime import datetime, timezone
 from pathlib import PurePosixPath
 
+from uagents import Agent, Context, Protocol
+
 from repocrew.config import Settings, load_settings, use_certifi_ca_bundle
 from repocrew.github import GitHub, GithubError, TreeEntry, Usage, check_repo
 from repocrew.models import (
@@ -24,8 +26,12 @@ from repocrew.models import (
 	RepoMeta,
 	RepoRef,
 	RepoSnapshot,
+	ScoutRequest,
+	ScoutResponse,
 	json_bytes,
 )
+from repocrew.lang import stage_line
+from repocrew.runtime import specialist_agent, use_fresh_event_loop
 
 IGNORED_DIRS = frozenset({"node_modules", "vendor", "dist", "build", "out", "target", ".next", "coverage", "__pycache__"})
 LOCKFILES = frozenset({"pnpm-lock.yaml", "package-lock.json", "yarn.lock", "Cargo.lock", "poetry.lock", "go.sum"})
@@ -358,13 +364,57 @@ async def run_cli(repo_arg: str, as_json: bool) -> int:
 	return 0
 
 
+def done_line(snapshot: RepoSnapshot, lang) -> str:
+	language = max(snapshot.languages, key=snapshot.languages.get)
+	share = snapshot.languages[language] / sum(snapshot.languages.values())
+	entries = [e.path for e in snapshot.excerpts if e.reason == "entry"] or [e.path for e in snapshot.excerpts] or ["-"]
+	return stage_line(
+		"scout_done",
+		lang,
+		repo=snapshot.repo.fullName,
+		sha=snapshot.repo.commitSha[:7],
+		files=snapshot.coverage.totalFiles,
+		language=language,
+		share=f"{share:.0%}",
+		entry=entries[0],
+	)
+
+
+async def answer(github: GitHub, request: ScoutRequest) -> ScoutResponse:
+	try:
+		snapshot = await scout(github, request.repo, request.sha)
+	except GithubError as error:
+		return ScoutResponse(runId=request.runId, error=error.code, lines=[])
+	return ScoutResponse(runId=request.runId, snapshot=snapshot, lines=[done_line(snapshot, request.lang)])
+
+
+def build_agent(settings: Settings) -> Agent:
+	github = GitHub(github_token(settings))
+	agent = specialist_agent("scout", settings)
+	protocol = Protocol(name="repocrew-scout", version="1.0.0")
+
+	@protocol.on_message(ScoutRequest, replies=ScoutResponse)
+	async def handle(ctx: Context, sender: str, request: ScoutRequest) -> None:
+		await ctx.send(sender, await answer(github, request))
+
+	@agent.on_event("shutdown")
+	async def close(ctx: Context) -> None:
+		await github.aclose()
+
+	agent.include(protocol)
+	return agent
+
+
 def main() -> None:
-	parser = argparse.ArgumentParser(description="Run the Scout on one public GitHub repository.")
-	parser.add_argument("--repo", required=True, help="owner/name")
+	parser = argparse.ArgumentParser(description="Run the Scout agent, or scout one public GitHub repository with --repo.")
+	parser.add_argument("--repo", help="owner/name; without it the Scout runs as a long-lived agent")
 	parser.add_argument("--json", action="store_true", help="print the full RepoSnapshot as JSON")
 	args = parser.parse_args()
 	use_certifi_ca_bundle()
-	raise SystemExit(asyncio.run(run_cli(args.repo, args.json)))
+	if args.repo:
+		raise SystemExit(asyncio.run(run_cli(args.repo, args.json)))
+	use_fresh_event_loop()
+	build_agent(load_settings()).run()
 
 
 if __name__ == "__main__":

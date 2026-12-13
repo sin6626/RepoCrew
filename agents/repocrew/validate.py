@@ -71,8 +71,17 @@ def with_texts(value: Localized, texts: dict[str, str]) -> Localized:
 	return type(value).parse_obj(data)
 
 
+def checked_texts(texts: dict[str, str], keys: Iterable[str], lang: Lang) -> dict[str, str]:
+	if texts.keys() != set(keys):
+		raise InvalidOutput("localized keys differ from the source structure", retryable=True)
+	cleaned = {path: sanitize_text(text) for path, text in texts.items()}
+	if not language_ok(cleaned.values(), lang):
+		raise InvalidOutput(f"output language does not match {lang}", retryable=True)
+	return cleaned
+
+
 def localize(source: Localized, texts: dict[str, str], lang: Lang) -> Localized:
-	return _clean_texts(with_texts(source, texts), lang)
+	return with_texts(source, checked_texts(texts, localized_texts(source).keys(), lang))
 
 
 def repair_map(value: ArchitectureMap, snapshot: RepoSnapshot, lang: Lang) -> Repaired[ArchitectureMap]:
@@ -208,10 +217,8 @@ class _RefChecker:
 
 
 def _clean_texts(value: Localized, lang: Lang) -> Localized:
-	texts = {path: sanitize_text(text) for path, text in localized_texts(value).items()}
-	if not language_ok(texts.values(), lang):
-		raise InvalidOutput(f"output language does not match {lang}", retryable=True)
-	return with_texts(value, texts)
+	texts = localized_texts(value)
+	return with_texts(value, checked_texts(texts, texts.keys(), lang))
 
 
 def _require_unique(kind: str, ids: list[str]) -> None:
