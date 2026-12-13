@@ -6,7 +6,7 @@ import pytest
 import respx
 
 from repocrew.cache import Cache, analysis_key
-from repocrew.coordinator import Orchestrator, RunRegistry, Service
+from repocrew.coordinator import Orchestrator, RunRegistry, Service, parse_repo
 from repocrew.github import GitHub
 from repocrew.limits import DAILY_LLM_CALLS, Limits
 from repocrew.models import (
@@ -52,8 +52,9 @@ class Specialists:
 			texts = localized_texts(target.map if message.target == "map" else target.audit)
 			return LocalizeResponse(runId=message.runId, texts=texts, model="asi1-mini", provider="asi-one")
 		if response_type is ArchitectResponse:
-			return ArchitectResponse(runId=message.runId, map=self.analyses["en"].map, model="asi1-mini", provider="asi-one")
-		audit = self.audit.copy(update={"findings": [f.copy(update={"nodeIds": []}) for f in self.audit.findings]})
+			return ArchitectResponse(runId=message.runId, map=self.analyses[message.lang].map, model="asi1-mini", provider="asi-one")
+		source = self.audit if message.lang == "en" else self.analyses[message.lang].audit
+		audit = source.copy(update={"findings": [f.copy(update={"nodeIds": []}) for f in source.findings]})
 		return AuditResponse(runId=message.runId, audit=audit, model="asi1-mini", provider="asi-one")
 
 
@@ -74,7 +75,7 @@ async def world(tmp_path, flask_snapshot, analyses, clock):
 	cache = Cache(tmp_path / "cache", clock=lambda: clock[0])
 	service = Service(cache, github, Orchestrator(specialists, FAST), RunRegistry(ADDRESSES), Limits(clock=lambda: clock[0]))
 	yield service, specialists
-	await asyncio.gather(*(flight.task for flight in list(service.flights.values())), return_exceptions=True)
+	await service.drain()
 	await github.aclose()
 
 
@@ -83,7 +84,7 @@ REPO = RepoRef(owner="pallets", name="flask")
 
 
 async def settle(service):
-	await asyncio.gather(*(flight.task for flight in list(service.flights.values())), return_exceptions=True)
+	await service.drain()
 
 
 def run(lang="en", **fields):
@@ -158,9 +159,19 @@ async def test_invalid_sha_and_repo_inputs_are_rejected_without_github(world):
 	service, _ = world
 	with respx.mock(assert_all_called=False) as router:
 		github = router.route(host="api.github.com").mock(return_value=httpx.Response(500))
-		for request in (run(sha="abc"), run(sha=SHA.upper()), run(sha=SHA + "0"), RunRequest(repo="https://gitlab.com/a/b", lang="en"), RunRequest(repo="a b", lang="en")):
+		for request in (run(sha="abc"), run(sha=SHA.upper()), run(sha=SHA + "0"), RunRequest(repo="https://gitlab.com/a/b", lang="en"), RunRequest(repo="a b", lang="en")) + tuple(
+			RunRequest(repo=repo, lang="en") for repo in ("http://localhost/foo", "https://localhost/a/tree/main", "https://intranet/repo", "www.evil/repo")
+		):
 			assert (await service.request_run(request, "1.1.1.1")).error == "invalid_input"
 		assert github.call_count == 0
+
+
+@pytest.mark.parametrize(
+	"text",
+	["https://github.com/pallets/flask", "http://github.com/pallets/flask", "https://www.github.com/pallets/flask/", "github.com/pallets/flask.git", "pallets/flask", "https://github.com/pallets/flask/tree/main/src"],
+)
+def test_repo_input_accepts_every_github_form(text):
+	assert parse_repo(text) == REPO
 
 
 @respx.mock
@@ -177,6 +188,39 @@ async def test_force_on_the_same_sha_reruns_but_never_rewrites_the_cache(world):
 	assert head.call_count == 2
 	assert service.events(forced.runId, -1).events[-1].analysis.runId == forced.runId
 	assert (path.stat().st_mtime_ns, path.read_bytes()) == before
+
+
+@respx.mock
+async def test_force_in_a_new_language_on_a_known_sha_only_reaches_the_event_log(world):
+	service, _ = world
+	await service.request_run(run(sha=SHA), "1.1.1.1")
+	await settle(service)
+	latest_en = service.cache.get_latest(REPO, "en")
+	forced = await service.request_run(run("ko", sha=SHA, force=True), "1.1.1.1")
+	await settle(service)
+	assert service.events(forced.runId, -1).events[-1].analysis.lang == "ko"
+	assert service.cache.get_analysis(REPO, SHA, "ko") is None
+	assert service.cache.get_latest(REPO, "ko") is None
+	assert service.cache.get_latest(REPO, "en") == latest_en
+	new_commit = f"{9:040x}"
+	fresh = await service.request_run(run("ko", sha=new_commit, force=True), "1.1.1.1")
+	await settle(service)
+	assert service.cache.get_analysis(REPO, new_commit, "ko").runId == fresh.runId
+
+
+@respx.mock
+async def test_inflight_force_runs_never_share_a_flight_and_hit_the_force_window(world):
+	service, specialists = world
+	specialists.gate = asyncio.Event()
+	forced = [await service.request_run(run(sha=SHA, force=True), "1.1.1.1") for _ in range(4)]
+	assert len({r.runId for r in forced[:3]}) == 3 and not service.flights
+	assert forced[3].error == "client_rate_limited" and forced[3].retryAfterSec > 0
+	assert service.limits.active_cold_starts == 3
+	normal = await service.request_run(run(sha=SHA), "1.1.1.1")
+	assert normal.runId not in {r.runId for r in forced[:3]}
+	specialists.gate.set()
+	await settle(service)
+	assert service.limits.active_cold_starts == 0 and not service.forced
 
 
 @respx.mock

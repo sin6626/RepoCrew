@@ -1,6 +1,7 @@
 import argparse
 import asyncio
 import json
+import logging
 import re
 import time
 from collections.abc import Awaitable, Callable
@@ -57,10 +58,12 @@ AGENT_TITLES = {"scout": "Scout", "architect": "Architect", "auditor": "Auditor"
 COLD_START_LLM_CALLS = 2
 SHA = re.compile(r"[0-9a-f]{40}")
 REPO_INPUT = re.compile(
-	r"(?:https?://)?(?:www\.)?(?:github\.com/)?(?P<owner>[A-Za-z0-9][A-Za-z0-9-]{0,38})/(?P<name>[A-Za-z0-9._-]{1,100}?)(?:\.git)?(?:/tree/\S+)?/?"
+	r"(?:(?:https?://)?(?:www\.)?github\.com/)?(?P<owner>[A-Za-z0-9][A-Za-z0-9-]{0,38})/(?P<name>[A-Za-z0-9._-]{1,100}?)(?:\.git)?(?:/tree/\S+)?/?"
 )
 
 Request = Callable[[StageName, Model, type[Model]], Awaitable[Model]]
+Job = Callable[["RunLog"], Awaitable[Analysis | None]]
+LOGGER = logging.getLogger("repocrew.coordinator")
 
 chat_proto = Protocol(spec=chat_protocol_spec)
 
@@ -371,6 +374,7 @@ def parse_repo(text: str) -> RepoRef | None:
 class Flight:
 	log: RunLog
 	task: asyncio.Task
+	is_structure: bool
 
 
 class Service:
@@ -381,6 +385,10 @@ class Service:
 		self.registry = registry
 		self.limits = limits
 		self.flights: dict[tuple[str, str, Lang], Flight] = {}
+		self.forced: set[asyncio.Task] = set()
+
+	async def drain(self) -> None:
+		await asyncio.gather(*(flight.task for flight in list(self.flights.values())), *self.forced)
 
 	def events(self, run_id: str, after: int) -> EventsResponse | None:
 		log = self.registry.get(run_id)
@@ -410,20 +418,35 @@ class Service:
 
 	def _serve(self, repo: RepoRef, sha: str, lang: Lang, client: str, force: bool) -> RunResponse:
 		key = (repo_key(repo), sha)
-		if not force and (cached := self.cache.get_analysis(repo, sha, lang)):
+		if force:
+			return self._force(repo, sha, lang, client, key)
+		if cached := self.cache.get_analysis(repo, sha, lang):
 			return RunResponse(analysis=cached)
 		if flight := self.flights.get((*key, lang)):
 			return RunResponse(runId=flight.log.run_id)
-		if not force:
-			base = self._base(repo, sha)
-			pending = next((flight for (name, commit, _), flight in self.flights.items() if (name, commit) == key), None)
-			if base or pending:
-				if retry_after := self.limits.admit_llm_work(COLD_START_LLM_CALLS):
-					return RunResponse(error="client_rate_limited", retryAfterSec=retry_after)
-				return self._launch(key, lang, lambda log: self._localize(log, lang, base, pending))
-		if retry_after := self.limits.admit_cold_start(client, force, COLD_START_LLM_CALLS):
+		base = self._base(repo, sha)
+		pending = self._structure_flight(key)
+		if base or pending:
+			if retry_after := self.limits.admit_llm_work(COLD_START_LLM_CALLS):
+				return RunResponse(error="client_rate_limited", retryAfterSec=retry_after)
+			return self._launch(key, lang, lambda log: self._localize(log, lang, base, pending), is_structure=False)
+		if retry_after := self.limits.admit_cold_start(client, False, COLD_START_LLM_CALLS):
 			return RunResponse(error="client_rate_limited", retryAfterSec=retry_after)
-		return self._launch(key, lang, lambda log: self._cold_start(log, repo, sha, lang))
+		return self._launch(key, lang, lambda log: self._cold_start(log, repo, sha, lang, write_cache=True), is_structure=True)
+
+	def _force(self, repo: RepoRef, sha: str, lang: Lang, client: str, key: tuple[str, str]) -> RunResponse:
+		# PRD 5.8: forcing a commit we already have (or are already building) reruns for the event log only; only a new commit may enter the cache.
+		if retry_after := self.limits.admit_cold_start(client, True, COLD_START_LLM_CALLS):
+			return RunResponse(error="client_rate_limited", retryAfterSec=retry_after)
+		same_sha = self.cache.get_structure(repo, sha) is not None or self._structure_flight(key) is not None
+		log = self.registry.create()
+		task = asyncio.get_running_loop().create_task(self._guarded(log, lambda log: self._cold_start(log, repo, sha, lang, write_cache=not same_sha)))
+		self.forced.add(task)
+		task.add_done_callback(self.forced.discard)
+		return RunResponse(runId=log.run_id)
+
+	def _structure_flight(self, key: tuple[str, str]) -> Flight | None:
+		return next((flight for (name, commit, _), flight in self.flights.items() if (name, commit) == key and flight.is_structure), None)
 
 	def _base(self, repo: RepoRef, sha: str) -> Analysis | None:
 		base_lang = self.cache.get_structure(repo, sha)
@@ -439,31 +462,36 @@ class Service:
 			return RunResponse(error="invalid_input")
 		if retry_after := self.limits.admit_llm_work(1):
 			return RunResponse(error="client_rate_limited", retryAfterSec=retry_after)
-		return self._launch(key, lang, lambda log: self._fill_audit(log, cached, snapshot))
+		return self._launch(key, lang, lambda log: self._fill_audit(log, cached, snapshot), is_structure=False)
 
-	def _launch(self, key: tuple[str, str], lang: Lang, job: Callable[[RunLog], Awaitable[Analysis | None]]) -> RunResponse:
+	def _launch(self, key: tuple[str, str], lang: Lang, job: Job, is_structure: bool) -> RunResponse:
 		log = self.registry.create()
 		flight_key = (*key, lang)
 
-		async def guarded() -> Analysis | None:
+		async def run_and_forget() -> Analysis | None:
 			try:
-				return await job(log)
-			except Exception:
-				if not log.done:
-					log.emit("run", "failed", runStatus="failed", error="agent_timeout")
-				raise
+				return await self._guarded(log, job)
 			finally:
 				self.flights.pop(flight_key, None)
 
-		self.flights[flight_key] = Flight(log, asyncio.get_running_loop().create_task(guarded()))
+		self.flights[flight_key] = Flight(log, asyncio.get_running_loop().create_task(run_and_forget()), is_structure)
 		return RunResponse(runId=log.run_id)
 
-	async def _cold_start(self, log: RunLog, repo: RepoRef, sha: str, lang: Lang) -> Analysis | None:
+	async def _guarded(self, log: RunLog, job: Job) -> Analysis | None:
+		try:
+			return await job(log)
+		except Exception:
+			LOGGER.exception("run %s crashed", log.run_id)
+			if not log.done:
+				log.emit("run", "failed", runStatus="failed", error="agent_timeout")
+			return None
+
+	async def _cold_start(self, log: RunLog, repo: RepoRef, sha: str, lang: Lang, write_cache: bool) -> Analysis | None:
 		try:
 			result = await self.orchestrator.cold_start(log, repo, sha, lang)
 		finally:
 			self.limits.release_cold_start()
-		if result.analysis:
+		if result.analysis and write_cache:
 			self.cache.put_snapshot(result.snapshot)
 			self.cache.put_analysis(result.analysis)
 		return result.analysis
@@ -569,7 +597,7 @@ async def run_cli(repo_arg: str, lang: Lang, localize_to: Lang | None, force: bo
 		for request in [RunRequest(repo=repo_arg, lang=lang, force=force or None), *([RunRequest(repo=repo_arg, lang=localize_to)] if localize_to else [])]:
 			response = await service.request_run(request, client="cli")
 			if response.runId:
-				await asyncio.gather(*(flight.task for flight in list(service.flights.values())), return_exceptions=True)
+				await service.drain()
 				log = service.registry.get(response.runId)
 				print(f"run {log.run_id}")
 				for event in log.events:
