@@ -1,0 +1,132 @@
+import { Background, BackgroundVariant, Panel, ReactFlow, useReactFlow, useViewportStore, type FitViewOptions, type NodeChangeset } from "@xyflow/react";
+import { Maximize, Minus, Plus } from "lucide-react";
+import { useMemo, type KeyboardEvent } from "react";
+import type { Neighborhood, RepoGraph } from "../../lib/graph";
+import { t, type Lang } from "../../lib/i18n";
+import type { Theme } from "../../theme/theme";
+import { Tooltip } from "../ui/tooltip";
+import { ArrowMarkers, RepoEdge, type CanvasEdge } from "./RepoEdge";
+import { RepoNode, type CanvasNode } from "./RepoNode";
+
+const NODE_TYPES = { repo: RepoNode };
+const EDGE_TYPES = { repo: RepoEdge };
+const MIN_ZOOM = 0.25;
+const MAX_ZOOM = 2;
+
+export type Focus = Pick<Neighborhood, "nodeIds" | "edgeIds">;
+
+export interface DrawingCanvasProps {
+	graph: RepoGraph;
+	repo: string;
+	lang: Lang;
+	theme: Theme;
+	/** Everything outside `focus` turns into construction lines. U3's drawer and tour pass their own focus. */
+	focus: Focus | null;
+	selectedId: string | null;
+	onSelect: (nodeId: string | null) => void;
+	fitViewOptions: FitViewOptions;
+	/** Bottom offset of the zoom controls, so they clear the title block's mobile row. */
+	controlsClassName?: string;
+}
+
+/**
+ * The drawing (TechStack 6.4): one theme source through `forceColorMode`, two grid layers, zoom 0.25 to 2. Positions
+ * come from graph.ts and never depend on text, so a theme or language switch leaves the viewport where it is.
+ */
+export function DrawingCanvas({ graph, repo, lang, theme, focus, selectedId, onSelect, fitViewOptions, controlsClassName = "" }: DrawingCanvasProps) {
+	const nodes = useMemo<CanvasNode[]>(
+		() =>
+			graph.nodes.map((node) => ({
+				...node,
+				selected: node.id === selectedId,
+				ariaLabel: `${node.data.node.label}, ${t(`drawing.kind.${node.data.node.kind}`, {}, lang)}`,
+				data: { ...node.data, lang, dim: focus ? !focus.nodeIds.has(node.id) : false },
+			})),
+		[graph, selectedId, focus, lang],
+	);
+	const edges = useMemo<CanvasEdge[]>(() => {
+		const seen = new Map<string, number>();
+		return graph.edges.map((edge) => {
+			const pair = [edge.source, edge.target].sort().join(" ");
+			const slot = seen.get(pair) ?? 0;
+			seen.set(pair, slot + 1);
+			return { ...edge, data: { edge: edge.data!.edge, slot, state: focus ? (focus.edgeIds.has(edge.id) ? "focus" : "dim") : "normal" } };
+		});
+	}, [graph, focus]);
+
+	// Mouse clicks and keyboard Enter/Space on a focused node both arrive as a `select` change.
+	function onNodesChange(changes: NodeChangeset<CanvasNode>) {
+		const picked = changes.getByType("select").find((change) => change.selected);
+		if (picked) onSelect(picked.id);
+	}
+
+	return (
+		<div
+			className="size-full"
+			onKeyDown={(event: KeyboardEvent) => {
+				if (event.key === "Escape" && selectedId) onSelect(null);
+			}}
+		>
+			<ReactFlow<CanvasNode, CanvasEdge>
+				aria-label={t("drawing.canvas", { repo }, lang)}
+				nodes={nodes}
+				edges={edges}
+				nodeTypes={NODE_TYPES}
+				edgeTypes={EDGE_TYPES}
+				forceColorMode={theme}
+				onNodesChange={onNodesChange}
+				onNodeClick={(_, node) => onSelect(node.id)}
+				onPaneClick={() => onSelect(null)}
+				fitView
+				fitViewOptions={fitViewOptions}
+				minZoom={MIN_ZOOM}
+				maxZoom={MAX_ZOOM}
+				nodesDraggable={false}
+				nodesConnectable={false}
+				edgesFocusable={false}
+				elementsSelectable
+				// Focus is drawn in ink, not by stacking: edges, labels and cards keep the DOM order, so a label breaks its
+				// line and never covers a card.
+				elevateNodesOnSelect={false}
+				elevateEdgesOnSelect={false}
+				selectNodesOnDrag={false}
+				zoomOnDoubleClick={false}
+			>
+				<ArrowMarkers />
+				<Background id="grid-minor" className="rc-grid-minor" variant={BackgroundVariant.Lines} gap={24} />
+				<Background id="grid-major" className="rc-grid-major" variant={BackgroundVariant.Lines} gap={120} />
+				<CanvasControls lang={lang} fitViewOptions={fitViewOptions} className={controlsClassName} />
+			</ReactFlow>
+		</div>
+	);
+}
+
+const CONTROL =
+	"relative grid size-8 place-items-center rounded-xs border border-control-border bg-sheet text-ink-1 transition-[background-color] hover:bg-paper after:absolute after:-inset-1.5 disabled:text-ink-3";
+
+/** Railway-style column of small square controls, pinned to the canvas edge so nothing pushes them (6.6, V1-03). */
+function CanvasControls({ lang, fitViewOptions, className }: { lang: Lang; fitViewOptions: FitViewOptions; className: string }) {
+	const flow = useReactFlow();
+	const zoom = useViewportStore((store) => store.transform[2]);
+	const reduced = typeof window !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+	const duration = reduced ? 0 : 240;
+	return (
+		<Panel position="bottom-left" className={`!m-4 flex flex-col gap-2 ${className}`}>
+			<Tooltip label={t("drawing.zoomIn", {}, lang)} side="right">
+				<button type="button" aria-label={t("drawing.zoomIn", {}, lang)} disabled={zoom >= MAX_ZOOM} onClick={() => void flow.zoomIn({ duration })} className={CONTROL}>
+					<Plus aria-hidden className="size-4" />
+				</button>
+			</Tooltip>
+			<Tooltip label={t("drawing.zoomOut", {}, lang)} side="right">
+				<button type="button" aria-label={t("drawing.zoomOut", {}, lang)} disabled={zoom <= MIN_ZOOM} onClick={() => void flow.zoomOut({ duration })} className={CONTROL}>
+					<Minus aria-hidden className="size-4" />
+				</button>
+			</Tooltip>
+			<Tooltip label={t("drawing.fitView", {}, lang)} side="right">
+				<button type="button" aria-label={t("drawing.fitView", {}, lang)} onClick={() => void flow.fitView({ ...fitViewOptions, duration })} className={CONTROL}>
+					<Maximize aria-hidden className="size-4" />
+				</button>
+			</Tooltip>
+		</Panel>
+	);
+}

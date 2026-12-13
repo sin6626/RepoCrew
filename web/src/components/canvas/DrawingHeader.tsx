@@ -1,0 +1,51 @@
+import { ArrowUpRight, MessageSquare, RotateCw } from "lucide-react";
+import { t, type Lang } from "../../lib/i18n";
+import { ASI_ONE_CHAT_URL, chatPrompt } from "../../lib/links";
+import type { Phase, RepoRun } from "../../lib/run";
+import { CopyButton } from "../ui/copy-button";
+import { Tooltip } from "../ui/tooltip";
+import { useCountdown } from "../ui/use-countdown";
+
+const BUSY: readonly Phase[] = ["resolving", "scouting", "analyzing", "localizing"];
+// Text from 1024px up, icon-only below; each button keeps one width in every state and language.
+const ACTION =
+	"relative inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-xs border border-control-border bg-sheet px-2 text-14 text-ink-1 transition-[background-color] hover:bg-paper after:absolute after:-inset-1.5 disabled:text-ink-3 disabled:hover:bg-sheet max-lg:w-8 max-lg:px-0";
+
+/** The drawing's header strip: `fullName@sha`, replay or live, and the three page actions (V1-07, V1-08). */
+export function DrawingHeader({ run, owner, repo, lang }: { run: RepoRun; owner: string; repo: string; lang: Lang }) {
+	const meta = run.analysis?.repo ?? run.scout?.repo ?? null;
+	const busy = BUSY.includes(run.phase);
+	// V1-08: after a rate-limit refusal the button waits out `retryAfterSec`; another click would only be refused again.
+	const wait = useCountdown(run.error === "client_rate_limited" ? run.retryAfterSec : null);
+	const rerun = t("page.rerun", {}, lang);
+	const chat = t("page.chat", {}, lang);
+	const prompt = chatPrompt(meta?.owner ?? owner, meta?.name ?? repo);
+
+	return (
+		<div className="flex h-12 shrink-0 items-center gap-3 bg-paper px-4 shadow-[inset_0_-1px_0_var(--hairline)] sm:px-6">
+			<h1 className="min-w-0 truncate font-mono text-14 text-ink-1">
+				{meta?.fullName ?? `${owner}/${repo}`}
+				{meta && <span className="text-ink-3 tabular-nums">@{meta.commitSha.slice(0, 7)}</span>}
+			</h1>
+			<span className="drawing-label shrink-0">{t(`tour.phase.${run.phase}`, {}, lang)}</span>
+			<div className="ml-auto flex shrink-0 items-center gap-2">
+				<Tooltip label={rerun}>
+					<button type="button" aria-label={rerun} disabled={busy || Boolean(wait)} onClick={run.rerun} className={`${ACTION} lg:min-w-28`}>
+						<RotateCw aria-hidden className="size-4 shrink-0" />
+						<span className="max-lg:sr-only">{rerun}</span>
+					</button>
+				</Tooltip>
+				<Tooltip label={chat}>
+					<a href={ASI_ONE_CHAT_URL} target="_blank" rel="noreferrer" aria-label={chat} className={ACTION}>
+						<MessageSquare aria-hidden className="size-4 shrink-0" />
+						<span className="max-lg:sr-only">{chat}</span>
+						<ArrowUpRight aria-hidden className="size-3 shrink-0 text-ink-3 max-lg:hidden" />
+					</a>
+				</Tooltip>
+				<CopyButton text={prompt} label={t("page.copyPromptTip", { prompt }, lang)} copiedLabel={t("page.copied", {}, lang)} className={ACTION}>
+					<span className="max-lg:sr-only">{t("page.copyPrompt", {}, lang)}</span>
+				</CopyButton>
+			</div>
+		</div>
+	);
+}

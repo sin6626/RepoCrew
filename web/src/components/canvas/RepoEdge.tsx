@@ -1,0 +1,56 @@
+import { BaseEdge, EdgeLabelRenderer, getBezierPath, useViewportStore, type Edge, type EdgeProps } from "@xyflow/react";
+import type { RepoEdgeData } from "../../lib/graph";
+
+export type EdgeState = "normal" | "focus" | "dim";
+/** `slot` stacks the labels of edges that join the same two nodes, which would otherwise share one midpoint. */
+export type CanvasEdge = Edge<RepoEdgeData & { state: EdgeState; slot: number }, "repo">;
+
+const STROKE: Record<EdgeState, string> = { normal: "var(--edge)", focus: "var(--ink-1)", dim: "var(--construction)" };
+// Level of detail: labels appear at their own size from 90% zoom up, where they are readable and have room.
+// At fit zoom (about 0.5) a hub's dozen labels would only be noise; focus shows its edges in ink instead.
+const LABEL_ZOOM = 0.9;
+
+/** Ink line with a narrow solid arrowhead; its label sits on paper and breaks the line (6.6). The pen width holds at any zoom. */
+export function RepoEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data, label }: EdgeProps<CanvasEdge>) {
+	const state = data?.state ?? "normal";
+	// A boolean slice: panning and zooming re-render an edge only when it crosses the threshold.
+	const readable = useViewportStore((store) => store.transform[2] >= LABEL_ZOOM);
+	// Curves, not orthogonal steps: with up to 24 edges, shared horizontal runs make step routing unreadable.
+	const [path, labelX, labelY] = getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition });
+	const showLabel = Boolean(label) && readable && state !== "dim";
+	return (
+		<>
+			<BaseEdge id={id} path={path} markerEnd={`url(#rc-arrow-${state})`} style={{ stroke: STROKE[state], strokeWidth: state === "focus" ? 1.5 : 1.25, vectorEffect: "non-scaling-stroke" }} />
+			{showLabel && <EdgeLabel x={labelX} y={labelY} slot={data?.slot ?? 0} text={String(label)} />}
+		</>
+	);
+}
+
+/** Paper behind the text breaks the line. Edges, then labels, then cards: the DOM order keeps labels under cards. */
+function EdgeLabel({ x, y, slot, text }: { x: number; y: number; slot: number; text: string }) {
+	return (
+		<EdgeLabelRenderer>
+			<div
+				style={{ transform: `translate(${x}px, ${y}px) translate(-50%, -50%) translateY(${slot * 18}px)` }}
+				className="nodrag nopan pointer-events-none absolute max-w-[180px] truncate bg-paper px-1 font-mono text-11 leading-4 text-ink-2"
+			>
+				{text}
+			</div>
+		</EdgeLabelRenderer>
+	);
+}
+
+/** The three arrowheads, colored by CSS so they follow the theme; the edge picks one by state. */
+export function ArrowMarkers() {
+	return (
+		<svg aria-hidden className="absolute size-0">
+			<defs>
+				{(Object.keys(STROKE) as EdgeState[]).map((state) => (
+					<marker key={state} id={`rc-arrow-${state}`} viewBox="0 0 12 8" refX="12" refY="4" markerWidth="12" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+						<path d="M0,0.6 L12,4 L0,7.4 Z" style={{ fill: STROKE[state] }} />
+					</marker>
+				))}
+			</defs>
+		</svg>
+	);
+}
