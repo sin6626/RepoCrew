@@ -10,20 +10,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
-from uagents import Agent, Context, Model, Protocol
-from uagents_core.contrib.protocols.chat import (
-	ChatAcknowledgement,
-	ChatMessage,
-	TextContent,
-	chat_protocol_spec,
-)
+from uagents import Agent, Context, Model
 
 from repocrew.bridge import Bridge, bridge_secret
 from repocrew.cache import Cache, kv_from_env, repo_key
+from repocrew.chat import Chat, telemetry_from_env
 from repocrew.config import AGENTS_DIR, AgentName, Settings, load_settings, use_certifi_ca_bundle
-from repocrew.github import DEFAULT_RETRY_AFTER_SEC, GitHub, GithubError, Usage, check_repo
+from repocrew.github import DEFAULT_RETRY_AFTER_SEC, GitHub, GithubError, Usage, parse_repo
 from repocrew.limits import Limits
-from repocrew.lang import NATIVE_NAMES, detect_chat_lang, stage_line, usage_text
+from repocrew.lang import NATIVE_NAMES, stage_line
 from repocrew.models import (
 	Analysis,
 	ArchitectRequest,
@@ -58,45 +53,11 @@ EVENT_RETENTION_SEC = 600.0
 AGENT_TITLES = {"scout": "Scout", "architect": "Architect", "auditor": "Auditor"}
 COLD_START_LLM_CALLS = 2
 SHA = re.compile(r"[0-9a-f]{40}")
-REPO_INPUT = re.compile(
-	r"(?:(?:https?://)?(?:www\.)?github\.com/)?(?P<owner>[A-Za-z0-9][A-Za-z0-9-]{0,38})/(?P<name>[A-Za-z0-9._-]{1,100}?)(?:\.git)?(?:/tree/\S+)?/?"
-)
 
 Request = Callable[[StageName, Model, type[Model]], Awaitable[Model]]
 Job = Callable[["RunLog"], Awaitable[Analysis | None]]
 LOGGER = logging.getLogger("repocrew.coordinator")
 
-chat_proto = Protocol(spec=chat_protocol_spec)
-
-
-def compose_reply(text: str) -> str:
-	return usage_text(detect_chat_lang(text))
-
-
-async def handle_chat(ctx: Context, sender: str, msg: ChatMessage) -> None:
-	await ctx.send(
-		sender,
-		ChatAcknowledgement(timestamp=datetime.now(timezone.utc), acknowledged_msg_id=msg.msg_id),
-	)
-	text = "\n".join(item.text for item in msg.content if isinstance(item, TextContent)).strip()
-	if not text:
-		return
-	await ctx.send(
-		sender,
-		ChatMessage(
-			timestamp=datetime.now(timezone.utc),
-			msg_id=uuid4(),
-			content=[TextContent(text=compose_reply(text))],
-		),
-	)
-
-
-async def handle_ack(ctx: Context, sender: str, msg: ChatAcknowledgement) -> None:
-	ctx.logger.debug(f"ack from {sender} for {msg.acknowledged_msg_id}")
-
-
-chat_proto.on_message(ChatMessage)(handle_chat)
-chat_proto.on_message(ChatAcknowledgement)(handle_ack)
 
 
 def now_iso() -> str:
@@ -109,6 +70,7 @@ class RunLog:
 		self.addresses = addresses
 		self.events: list[StageEvent] = []
 		self.finished_at: float | None = None
+		self._finished = asyncio.Event()
 		self._clock = clock
 		self._started = clock()
 
@@ -129,7 +91,15 @@ class RunLog:
 		self.events.append(event)
 		if stage == "run" and status in ("done", "failed"):
 			self.finished_at = self._clock()
+			self._finished.set()
 		return event
+
+	async def wait(self, timeout: float) -> bool:
+		try:
+			await asyncio.wait_for(self._finished.wait(), max(timeout, 0))
+		except TimeoutError:
+			pass
+		return self.done
 
 	def after(self, seq: int) -> list[StageEvent]:
 		return [event for event in self.events if event.seq > seq]
@@ -359,18 +329,6 @@ class Orchestrator:
 		return analysis
 
 
-def parse_repo(text: str) -> RepoRef | None:
-	match = REPO_INPUT.fullmatch(text.strip())
-	if match is None:
-		return None
-	repo = RepoRef(owner=match["owner"].lower(), name=match["name"].lower())
-	try:
-		check_repo(repo)
-	except GithubError:
-		return None
-	return repo
-
-
 @dataclass
 class Flight:
 	log: RunLog
@@ -572,11 +530,10 @@ def build_agent(settings: Settings) -> Agent:
 		handle_messages_concurrently=True,
 		mark_inactive_on_shutdown=is_prod,
 	)
-	agent.include(chat_proto, publish_manifest=is_prod)
-
 	github = GitHub(github_token(settings))
 	cache = Cache(settings.cache_dir, kv=kv_from_env(settings.profile))
 	service = Service(cache, github, Orchestrator(specialist_request(settings)), RunRegistry(agent_addresses(settings)), Limits())
+	agent.include(Chat(service, telemetry_from_env()).protocol(), publish_manifest=is_prod)
 	bridge = Bridge(service, bridge_secret(), settings.bridge_port)
 	# uAgents awaits an Almanac status update (1 s timeout, up to 10 retries) before any on_event("startup") handler,
 	# and the bridge sat dark behind it for tens of seconds. It starts the moment the agent's loop runs instead.

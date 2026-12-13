@@ -41,7 +41,7 @@ def make_app(service: RunService, secret: str) -> web.Application:
 
 	@web.middleware
 	async def authenticate(request: web.Request, handler) -> web.StreamResponse:
-		if not hmac.compare_digest(request.headers.get("X-Bridge-Secret", "").encode(), expected):
+		if not hmac.compare_digest(request.headers.get("X-Bridge-Secret", "").encode("utf-8", "surrogateescape"), expected):
 			return web.json_response({"error": "unauthorized"}, status=401)
 		return await handler(request)
 

@@ -1,3 +1,4 @@
+import asyncio
 import json
 import socket
 
@@ -51,6 +52,20 @@ async def test_missing_or_wrong_secret_is_401_on_every_route(service, headers):
 	try:
 		assert (await client.post("/bridge/runs", json={"repo": "pallets/flask", "lang": "en"}, headers=headers)).status == 401
 		assert (await client.get("/bridge/runs/run_x/events", headers=headers)).status == 401
+	finally:
+		await client.close()
+
+
+async def test_undecodable_secret_bytes_are_401_not_500(service):
+	client = await client_for(service)
+	try:
+		reader, writer = await asyncio.open_connection(client.host, client.port)
+		writer.write(b"GET /bridge/runs/run_x/events HTTP/1.1\r\nHost: bridge\r\nX-Bridge-Secret: \xff\xfe\r\nConnection: close\r\n\r\n")
+		await writer.drain()
+		status_line = await reader.readline()
+		writer.close()
+		await writer.wait_closed()
+		assert status_line.split()[1] == b"401"
 	finally:
 		await client.close()
 

@@ -18,6 +18,10 @@ DEFAULT_RETRY_AFTER_SEC = 60
 
 _OWNER = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
 _NAME = re.compile(r"^[A-Za-z0-9._-]{1,100}$")
+# V1-01 input forms: https://github.com/o/r, github.com/o/r, o/r and .../tree/<ref>; the protocol only counts before github.com.
+REPO_INPUT = re.compile(
+	r"(?:(?:https?://)?(?:www\.)?github\.com/)?(?P<owner>[A-Za-z0-9][A-Za-z0-9-]{0,38})/(?P<name>[A-Za-z0-9._-]{1,100}?)(?:\.git)?(?:/tree/\S+)?/?"
+)
 
 
 class GithubError(Exception):
@@ -56,6 +60,18 @@ class Tree:
 def check_repo(repo: RepoRef) -> None:
 	if not _OWNER.match(repo.owner) or not _NAME.match(repo.name) or repo.name in {".", ".."}:
 		raise GithubError("invalid_input", f"not a GitHub repository: {repo.owner}/{repo.name}")
+
+
+def parse_repo(text: str) -> RepoRef | None:
+	match = REPO_INPUT.fullmatch(text.strip())
+	if match is None:
+		return None
+	repo = RepoRef(owner=match["owner"].lower(), name=match["name"].lower())
+	try:
+		check_repo(repo)
+	except GithubError:
+		return None
+	return repo
 
 
 def quote_path(path: str) -> str:
