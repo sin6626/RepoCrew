@@ -14,6 +14,6 @@ fi
 pnpm -C web exec vitest run --passWithNoTests
 sh web/scripts/check-hex.sh
 if [ -f ops/check-contract.sh ]; then sh ops/check-contract.sh; fi
-if [ -f web/scripts/check-i18n.ts ]; then node web/scripts/check-i18n.ts; fi
+node web/scripts/check-i18n.ts
 
 echo "check: ok"

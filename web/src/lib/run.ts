@@ -1,0 +1,293 @@
+import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { AGENT_ADDRESSES } from "./agents";
+import { api as defaultApi, type Api } from "./api";
+import type { Analysis, ArchitectureMap, AuditReport, RunRequest, RunResponse, StageEvent, StageRecord } from "./contract.gen";
+import type { ErrorCode } from "./errors";
+import type { Lang } from "./i18n";
+import type { RepoTarget } from "./repoInput";
+import { pollRunEvents, type PollOptions } from "./useRunEvents";
+
+export type StageName = StageRecord["stage"];
+export const STAGES: readonly StageName[] = ["scout", "architect", "auditor"];
+
+/** PRD 5.7 states. `scouting`, `analyzing` and `localizing` only occur while a run streams events. */
+export type Phase = "idle" | "resolving" | "scouting" | "analyzing" | "localizing" | "cached" | "stale" | "done" | "partial" | "failed";
+
+export interface StageView {
+	stage: StageName;
+	status: "pending" | StageRecord["status"] | "started";
+	agentAddress: string;
+	model: string | null;
+	/** This stage's own duration, once it has one. */
+	durationMs: number | null;
+	error: ErrorCode | null;
+}
+
+export interface Note {
+	seq: number;
+	stage: StageEvent["stage"];
+	status: StageEvent["status"];
+	line: string;
+	elapsedMs: number;
+}
+
+export interface RepoRunState {
+	phase: Phase;
+	/** True only while showing a run this page is following. Motion and timers key off this (PRD 5.8, P7); replays never animate. */
+	isLive: boolean;
+	runId: string | null;
+	stages: Record<StageName, StageView>;
+	notes: Note[];
+	map: ArchitectureMap | null;
+	audit: AuditReport | null;
+	analysis: Analysis | null;
+	stale: boolean;
+	error: ErrorCode | null;
+	retryAfterSec: number | null;
+}
+
+function pendingStages(): Record<StageName, StageView> {
+	const view = (stage: StageName): StageView => ({ stage, status: "pending", agentAddress: AGENT_ADDRESSES[stage], model: null, durationMs: null, error: null });
+	return { scout: view("scout"), architect: view("architect"), auditor: view("auditor") };
+}
+
+export const IDLE: RepoRunState = {
+	phase: "idle",
+	isLive: false,
+	runId: null,
+	stages: pendingStages(),
+	notes: [],
+	map: null,
+	audit: null,
+	analysis: null,
+	stale: false,
+	error: null,
+	retryAfterSec: null,
+};
+
+export function stagesFromAnalysis(analysis: Analysis): Record<StageName, StageView> {
+	const stages = pendingStages();
+	for (const record of analysis.stages) {
+		stages[record.stage] = {
+			stage: record.stage,
+			status: record.status,
+			agentAddress: record.agentAddress,
+			model: record.model ?? null,
+			durationMs: record.durationMs,
+			error: record.error ?? null,
+		};
+	}
+	return stages;
+}
+
+/** A finished analysis read from a cache: no notes, no motion, the original StageRecords only. */
+export function replayState(analysis: Analysis, stale: boolean): RepoRunState {
+	return {
+		...IDLE,
+		phase: stale ? "stale" : "cached",
+		stages: stagesFromAnalysis(analysis),
+		map: analysis.map,
+		audit: analysis.audit ?? null,
+		analysis,
+		stale,
+	};
+}
+
+/**
+ * Applies a run's events on top of `base`. Architect's `done` hands over the map before Auditor finishes,
+ * Auditor's `done` adds the audit, and the run's own terminal event brings the authoritative Analysis.
+ */
+export function foldEvents(base: RepoRunState, events: readonly StageEvent[]): RepoRunState {
+	const state: RepoRunState = { ...base, stages: { ...base.stages }, notes: [] };
+	const startedAt: Partial<Record<StageName, number>> = {};
+	for (const event of events) {
+		if (event.line) state.notes.push({ seq: event.seq, stage: event.stage, status: event.status, line: event.line, elapsedMs: event.elapsedMs });
+		if (event.stage === "run") {
+			if (event.status === "failed") {
+				state.phase = "failed";
+				state.error = event.error ?? "agent_timeout";
+			} else if (event.status === "done" && event.analysis) {
+				state.analysis = event.analysis;
+				state.map = event.analysis.map;
+				state.audit = event.analysis.audit ?? null;
+				state.stages = stagesFromAnalysis(event.analysis);
+				state.phase = event.analysis.status;
+			}
+			continue;
+		}
+		const stage = event.stage;
+		const previous = state.stages[stage];
+		if (event.status === "started") startedAt[stage] = event.elapsedMs;
+		const finished = event.status !== "started" && event.status !== "message";
+		state.stages[stage] = {
+			...previous,
+			agentAddress: event.agentAddress || previous.agentAddress,
+			status: event.status === "message" ? previous.status : event.status,
+			model: event.model ?? previous.model,
+			durationMs: finished ? event.elapsedMs - (startedAt[stage] ?? event.elapsedMs) : previous.durationMs,
+			error: event.error ?? previous.error,
+		};
+		if (event.status === "done" && stage === "architect" && event.result) state.map = event.result as ArchitectureMap;
+		if (event.status === "done" && stage === "auditor" && event.result) state.audit = event.result as AuditReport;
+	}
+	if (!["done", "partial", "failed"].includes(state.phase)) {
+		const scout = state.stages.scout.status;
+		state.phase = scout === "skipped" ? "localizing" : scout === "done" ? "analyzing" : "scouting";
+	}
+	return state;
+}
+
+/**
+ * Everything one (repo, lang, sha) view needs. Each request carries a generation number, and a new request aborts
+ * the previous one, so a slow answer for an older repo, language or rerun never overwrites a newer state.
+ */
+export class RepoRunController {
+	private state: RepoRunState = IDLE;
+	private readonly listeners = new Set<() => void>();
+	private generation = 0;
+	private abort: AbortController | null = null;
+	private stopPolling: (() => void) | null = null;
+
+	constructor(
+		private readonly client: Api,
+		private readonly target: RepoTarget,
+		private readonly lang: Lang,
+		private readonly sha: string | null,
+		private readonly poll: Pick<PollOptions, "intervalMs" | "timers"> = {},
+	) {}
+
+	subscribe = (listener: () => void): (() => void) => {
+		this.listeners.add(listener);
+		return () => this.listeners.delete(listener);
+	};
+
+	getSnapshot = (): RepoRunState => this.state;
+
+	start = (): void => {
+		void this.load();
+	};
+
+	dispose = (): void => {
+		this.generation += 1;
+		this.cancel();
+	};
+
+	/** V1-08: `force: true` against the latest HEAD. The current result stays on screen until the new run is accepted. */
+	rerun = (): void => {
+		void this.launch({ repo: this.repoName, lang: this.lang, force: true }, () => ({ ...IDLE, isLive: true, phase: "scouting" }));
+	};
+
+	/** Only for a `partial` result: reruns the Auditor on the same commit and keeps the map on screen meanwhile. */
+	retryAuditor = (): void => {
+		const analysis = this.state.analysis;
+		if (!analysis || analysis.status !== "partial") return;
+		void this.launch({ repo: this.repoName, lang: this.lang, sha: analysis.repo.commitSha, retry: "auditor" }, () => ({
+			...replayState(analysis, false),
+			phase: "analyzing",
+			isLive: true,
+			audit: null,
+			stages: { ...stagesFromAnalysis(analysis), auditor: { ...pendingStages().auditor } },
+		}));
+	};
+
+	private get repoName(): string {
+		return `${this.target.owner}/${this.target.repo}`;
+	}
+
+	private set(next: RepoRunState): void {
+		this.state = next;
+		this.listeners.forEach((listener) => listener());
+	}
+
+	private cancel(): void {
+		this.abort?.abort();
+		this.stopPolling?.();
+		this.abort = null;
+		this.stopPolling = null;
+	}
+
+	private begin(): { generation: number; signal: AbortSignal } {
+		this.cancel();
+		this.generation += 1;
+		this.abort = new AbortController();
+		return { generation: this.generation, signal: this.abort.signal };
+	}
+
+	private current(generation: number): boolean {
+		return generation === this.generation;
+	}
+
+	private async load(): Promise<void> {
+		const { generation, signal } = this.begin();
+		this.set({ ...IDLE, phase: "resolving" });
+		try {
+			const cached = await this.client.getAnalysis(this.target.owner, this.target.repo, this.lang, signal);
+			if (!this.current(generation)) return;
+			// A deep link with `?sha=` must show that commit, not whatever `latest:` points at now.
+			if (cached && (!this.sha || cached.repo.commitSha === this.sha)) return this.set(replayState(cached, false));
+			const response = await this.client.postRun({ repo: this.repoName, lang: this.lang, ...(this.sha ? { sha: this.sha } : {}) }, signal);
+			if (this.current(generation)) this.accept(response, generation, () => ({ ...IDLE, isLive: true, phase: "scouting" }));
+		} catch (error) {
+			if (!signal.aborted) throw error;
+		}
+	}
+
+	private async launch(request: RunRequest, liveBase: () => RepoRunState): Promise<void> {
+		const { generation, signal } = this.begin();
+		this.set({ ...this.state, error: null, retryAfterSec: null });
+		try {
+			const response = await this.client.postRun(request, signal);
+			if (this.current(generation)) this.accept(response, generation, liveBase);
+		} catch (error) {
+			if (!signal.aborted) throw error;
+		}
+	}
+
+	private accept(response: RunResponse, generation: number, liveBase: () => RepoRunState): void {
+		if (response.analysis) return this.set(replayState(response.analysis, Boolean(response.stale)));
+		if (response.runId) return this.follow(response.runId, generation, liveBase());
+		const error = response.error ?? "backend_unavailable";
+		const retryAfterSec = response.retryAfterSec ?? null;
+		// A refused rerun or retry keeps the result on screen and only reports why (V1-08: show the wait time).
+		this.set(this.state.analysis ? { ...this.state, error, retryAfterSec } : { ...IDLE, phase: "failed", error, retryAfterSec });
+	}
+
+	private follow(runId: string, generation: number, base: RepoRunState): void {
+		const live: RepoRunState = { ...base, isLive: true, runId };
+		this.set(live);
+		this.stopPolling = pollRunEvents({
+			...this.poll,
+			runId,
+			fetchPage: (id, after, signal) => this.client.getEvents(id, after, signal),
+			onUpdate: (events) => {
+				if (this.current(generation)) this.set(foldEvents(live, events));
+			},
+			onError: (error) => {
+				if (this.current(generation)) this.set({ ...this.state, phase: this.state.analysis ? this.state.phase : "failed", error });
+			},
+		});
+	}
+}
+
+export interface RepoRun extends RepoRunState {
+	rerun: () => void;
+	retryAuditor: () => void;
+}
+
+const noopSubscribe = () => () => {};
+const idleSnapshot = () => IDLE;
+const noop = () => {};
+
+/** `useRepoRun({ owner, repo }, lang, sha?)`. Pass the current `analysis.repo.commitSha` as `sha` when switching language. */
+export function useRepoRun(target: RepoTarget | null, lang: Lang, sha?: string | null, client: Api = defaultApi): RepoRun {
+	const key = target ? `${target.owner}/${target.repo}|${lang}|${sha ?? ""}` : "";
+	// `key` stands in for target, lang and sha, so a new object with the same repo does not restart the run.
+	const controller = useMemo(() => (target ? new RepoRunController(client, target, lang, sha ?? null) : null), [key, client]);
+	useEffect(() => {
+		if (!controller) return;
+		controller.start();
+		return controller.dispose;
+	}, [controller]);
+	const state = useSyncExternalStore(controller?.subscribe ?? noopSubscribe, controller?.getSnapshot ?? idleSnapshot, controller?.getSnapshot ?? idleSnapshot);
+	return useMemo(() => ({ ...state, rerun: controller?.rerun ?? noop, retryAuditor: controller?.retryAuditor ?? noop }), [state, controller]);
+}
