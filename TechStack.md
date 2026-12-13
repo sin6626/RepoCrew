@@ -96,7 +96,7 @@ RepoCrew/
 | `pytest` | `==9.2.0` | 测试 |
 | `pytest-asyncio` | `==1.5.0` | 测异步处理函数 |
 | `respx` | `==0.23.1` | 拦截 `httpx`，离线模拟 GitHub 和 LLM，包括限流、409、超时、坏 JSON 和注入快照 |
-| `certifi` | 与 `httpx` 依赖解析出的版本一致，精确锁定 | python.org 版 Python 不读 macOS 钥匙串，没跑过 `Install Certificates.command` 时标准库 `urllib`（遥测用）会报证书错误。`config.py` 在 `SSL_CERT_FILE` 未设置时把它指向 `certifi.where()` |
+| `certifi` | `==2026.11.20` | python.org 版 Python 自带 OpenSSL，不读 macOS 钥匙串。`aiohttp` 的默认 SSL 上下文（uAgents 的注册、Mailbox 和消息发送都走它）和遥测用的标准库 `urllib` 都会因此缺 CA 证书。进程入口调用 `config.use_certifi_ca_bundle()`，在 `SSL_CERT_FILE` 未设置时把它指向 `certifi.where()`。`httpx` 自己读 certifi，不受影响 |
 
 不引入：`uagents[llm]` 附带的 `litellm`、任何 Web 框架（`aiohttp` 已经够用）、任何数据库。
 

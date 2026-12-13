@@ -16,3 +16,12 @@
 4. **Fetch.ai 真一体化**：网页端必须真正调用 Fetch.ai 多 Agent 编排后端与真实大模型推理（优先 Fetch.ai `ASI:One` 推理 API），绝不做两张皮割裂或静态 if/else 假壳；严禁将任何 API Key、`AGENT_SEED`、`MS_INGEST_KEY` 写入 Git。
 5. **Git 规范**：使用中文 Conventional Commits，个人项目提交与 PR 描述**严禁添加 `Co-Authored-By: Claude`**。
 6. **上线红线**：未经 Sin 明确放行，严禁直推生产部署或点击 Merry Shipmas 最终提交。
+
+## 常用命令
+- 全量检查（每条任务验收的第一行）：`bash ops/check.sh`
+- Python 依赖：`agents/.venv`（本机 Python 3.14），安装用 `agents/.venv/bin/python -m pip install --no-cache-dir -r agents/requirements.txt`
+- 前端依赖：`pnpm -C web install`（只用 pnpm）
+- 打印 4 个 Agent 地址（不输出 seed）：`agents/.venv/bin/python agents/scripts/print_addresses.py --profile dev|prod`；生成 `web/src/lib/agents.ts`：加 `--ts`
+- 启动单个 Agent：`REPOCREW_PROFILE=dev ops/run-agent.sh coordinator`（开发联调一律用 dev profile，用完关掉）
+- 出网探针：`bash ops/probe-egress.sh`，报告写进 `.workflow/gates/g0-egress.md`
+- `agents/.env`（prod seed 与密钥）和 `agents/.env.dev`（dev 固定 seed）不入库，任何输出都不打印 seed
