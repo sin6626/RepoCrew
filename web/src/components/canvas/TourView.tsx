@@ -1,6 +1,6 @@
-import { ReactFlowProvider, type FitViewOptions } from "@xyflow/react";
+import { ReactFlowProvider } from "@xyflow/react";
 import { motion } from "motion/react";
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { buildGraph } from "../../lib/graph";
 import type { Lang } from "../../lib/i18n";
 import type { RepoRun } from "../../lib/run";
@@ -24,9 +24,10 @@ function useCompact(): boolean {
 	);
 }
 
-// Pixel padding (React Flow 13) that keeps the first fit clear of the notes column and the title block.
-const FIT_WIDE: FitViewOptions = { padding: { top: 216, right: 48, bottom: 208, left: 48 } };
-const FIT_COMPACT: FitViewOptions = { padding: { top: 136, right: 16, bottom: 80, left: 16 } };
+// Pixel padding (React Flow 13) that keeps the first fit clear of the notes column and the title block. The top grows
+// to the column's measured bottom when banners and notes run taller than this.
+const PAD_WIDE = { top: 216, right: 48, bottom: 208, left: 48 };
+const PAD_COMPACT = { top: 136, right: 16, bottom: 80, left: 16 };
 
 /**
  * `/tour/:owner/:repo` (U2): the drawing, its header, the notes column, banners, the error card and the title block.
@@ -41,6 +42,21 @@ export default function TourView({ owner, repo, run, lang, treeRef }: { owner: s
 	const focus = useMemo(() => (graph && selectedId ? graph.neighborhood(selectedId) : null), [graph, selectedId]);
 	// A new structure (another commit) gets a fresh first fit; a language switch keeps ids and positions, so the view stays.
 	const structure = graph?.nodes.map((node) => node.id).join() ?? "";
+
+	// Bottom of the banners, notes and error card, measured after every render (a bail-out when unchanged), so the
+	// first fit and every Fit view frame the drawing below them. The camera never moves on its own afterwards.
+	const column = useRef<HTMLDivElement>(null);
+	const [columnBottom, setColumnBottom] = useState(0);
+	useLayoutEffect(() => {
+		const element = column.current;
+		const last = element?.lastElementChild;
+		const next = element && last ? Math.ceil(last.getBoundingClientRect().bottom - element.parentElement!.getBoundingClientRect().top) : 0;
+		setColumnBottom((previous) => (previous === next ? previous : next));
+	});
+	const fitViewOptions = useMemo(() => {
+		const padding = compact ? PAD_COMPACT : PAD_WIDE;
+		return { padding: { ...padding, top: Math.max(padding.top, columnBottom + 16) } };
+	}, [compact, columnBottom]);
 
 	return (
 		<ReactFlowProvider>
@@ -58,14 +74,14 @@ export default function TourView({ owner, repo, run, lang, treeRef }: { owner: s
 								focus={focus}
 								selectedId={selectedId}
 								onSelect={setPicked}
-								fitViewOptions={compact ? FIT_COMPACT : FIT_WIDE}
+								fitViewOptions={fitViewOptions}
 								controlsClassName="max-sm:!mb-16"
 							/>
 						</motion.div>
 					) : (
 						<div className="paper-grid absolute inset-0" />
 					)}
-					<div className="pointer-events-none absolute inset-x-4 top-4 bottom-16 flex flex-col items-start gap-2 overflow-y-auto sm:bottom-4">
+					<div ref={column} className="pointer-events-none absolute inset-x-4 top-4 bottom-16 flex flex-col items-start gap-2 overflow-y-auto sm:bottom-4">
 						<Banners run={run} lang={lang} treeRef={treeRef} />
 						<GeneralNotes run={run} lang={lang} />
 						{run.phase === "failed" && run.error && !run.map && <ErrorCard run={run} lang={lang} onRetry={run.rerun} />}
