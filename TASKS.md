@@ -148,7 +148,7 @@
 		- `grep -rEn "asi1|ASI_ONE|api.github.com|OPENAI|FALLBACK" web/functions` 没有命中。
 	- 延后实测（G-B）：用 `CF_KV_API_TOKEN` curl Cloudflare REST API，读回生产 KV 里的两个键。
 
-- [ ] **M8** `[Main]` 聊天完整路径与遥测接线（原 T14 和 T24 的代码部分）
+- [x] **M8** `[Main]` 聊天完整路径与遥测接线（原 T14 和 T24 的代码部分）
 	- 范围：`agents/repocrew/chat.py`、`agents/repocrew/coordinator.py`、`agents/repocrew/fetch_users_ping.py`（从 `nerdconf/shipmas-starter/fetch-agent` 原样复制）、`web/vite.config.ts`（`/u.js` 注入）、`agents/tests/`。
 	- 内容：解析仓库（V1-01 的 4 种格式加裸 `owner/repo`，裸格式先确认 GitHub 存在）；7.7 语言检测；软线回第一张卡片（至少 `Scout` 摘要和深链），完成后追加第二张；完整卡片字段按 V1-07；4 语模板；sender 冷启动限额。遥测只在文本非空的 `ChatMessage` 上调用，没有 `MS_*` 时跳过并打日志。生产构建按 `VITE_MS_PROJECT_SLUG` 注入 `/u.js`。聊天入口的 Mailbox 或直连二选一在 G-B 的 G3 定。
 	- 离线验收：
