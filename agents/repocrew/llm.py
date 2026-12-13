@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import copy
 import json
 import os
@@ -144,15 +145,20 @@ class LLM:
 			raise _Unavailable(f"no first token within {self.first_token_timeout:g}s") from error
 		except StopAsyncIteration as error:
 			raise _Unavailable("stream ended without content") from error
-		except openai.APIError as error:
+		except (openai.APIError, httpx.HTTPError, json.JSONDecodeError) as error:
 			raise _Unavailable(f"{type(error).__name__}: {str(error)[:200]}") from error
 		finally:
 			if stream is not None:
-				await stream.close()
+				with contextlib.suppress(httpx.HTTPError):
+					await stream.close()
 
 
 def _content(chunk) -> list[str]:
-	return [choice.delta.content for choice in chunk.choices if choice.delta and choice.delta.content]
+	choices = getattr(chunk, "choices", None)
+	if not isinstance(choices, list) or not all(hasattr(choice, "delta") for choice in choices):
+		raise _Unavailable("malformed stream chunk")
+	contents = (getattr(choice.delta, "content", None) for choice in choices)
+	return [content for content in contents if isinstance(content, str) and content]
 
 
 def _elapsed_ms(started: float) -> int:

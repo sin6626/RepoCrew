@@ -198,3 +198,47 @@ def test_strict_schema_leaves_the_cached_model_schema_untouched():
 	strict_json_schema(ArchitectureMap)
 	assert json.dumps(ArchitectureMap.schema(), sort_keys=True) == before
 	assert "definitions" in ArchitectureMap.schema()
+
+
+def broken_sse(error: Exception, frames_before: list[str] | None = None) -> httpx.Response:
+	async def body():
+		for frame in frames_before or []:
+			yield f"data: {frame}\n\n".encode()
+		raise error
+
+	return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=body())
+
+
+def raw_sse(*frames: str) -> httpx.Response:
+	return httpx.Response(200, headers={"content-type": "text/event-stream"}, content="".join(f"data: {frame}\n\n" for frame in frames).encode())
+
+
+FIRST_CHUNK = json.dumps({"id": "c", "object": "chat.completion.chunk", "created": 0, "model": "m", "choices": [{"index": 0, "delta": {"content": '{"ok"'}, "finish_reason": None}]})
+BROKEN_STREAMS = {
+	"remote protocol error after first token": lambda: broken_sse(httpx.RemoteProtocolError("peer closed connection"), [FIRST_CHUNK]),
+	"read timeout after first token": lambda: broken_sse(httpx.ReadTimeout("read timed out"), [FIRST_CHUNK]),
+	"read error before first token": lambda: broken_sse(httpx.ReadError("connection reset")),
+	"truncated json frame": lambda: raw_sse('{"id": "c", "choices": [{"delta": {"content": "{\\"ok'),
+	"array frame": lambda: raw_sse("[1, 2, 3]"),
+	"string frame": lambda: raw_sse('"just text"'),
+	"choices is not a list": lambda: raw_sse(json.dumps({"id": "c", "object": "chat.completion.chunk", "created": 0, "model": "m", "choices": "oops"})),
+}
+
+
+@pytest.mark.parametrize("make_response", BROKEN_STREAMS.values(), ids=BROKEN_STREAMS.keys())
+@respx.mock
+async def test_broken_primary_stream_switches_to_fallback(llm, make_response):
+	respx.post(PRIMARY_URL).mock(return_value=make_response())
+	respx.post(FALLBACK_URL).mock(return_value=sse('{"ok": true}'))
+	result = await complete(llm)
+	assert (result.value, result.provider) == ({"ok": True}, "fallback")
+
+
+@pytest.mark.parametrize("make_response", BROKEN_STREAMS.values(), ids=BROKEN_STREAMS.keys())
+@respx.mock
+async def test_broken_streams_on_both_endpoints_are_llm_unavailable(llm, make_response):
+	respx.post(PRIMARY_URL).mock(return_value=make_response())
+	respx.post(FALLBACK_URL).mock(return_value=make_response())
+	with pytest.raises(LLMError) as raised:
+		await complete(llm)
+	assert (raised.value.code, raised.value.provider) == ("llm_unavailable", "fallback")
