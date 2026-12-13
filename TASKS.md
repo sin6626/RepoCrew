@@ -100,7 +100,7 @@
 		- 用匿名额度真跑 4 个预设仓库和 `sindresorhus/awesome`：前 4 个输出覆盖率，全部上限满足；`sindresorhus/awesome` 返回 `repo_no_code`；每个预设随机抽 10 条 `citablePaths` 请求 GitHub 全部返回 200；`Scout` 每次分析的 REST 调用 ≤ 3 次。匿名额度不够时按执行规则临时用 `gh auth token`。
 	- 延后实测（G-A）：用 Sin 的只读 Token 重跑同一组仓库。
 
-- [ ] **M4** `[Main]` LLM 客户端、Architect 与 Auditor 处理逻辑、假 LLM（原 T06）
+- [x] **M4** `[Main]` LLM 客户端、Architect 与 Auditor 处理逻辑、假 LLM（原 T06）
 	- 范围：`agents/repocrew/llm.py`、`agents/repocrew/prompts/`、`agents/repocrew/architect.py`、`agents/repocrew/auditor.py`（处理逻辑，进程接线在 M5）、`agents/tests/fake_llm.py`、`agents/tests/`。
 	- 内容：
 		- `AsyncOpenAI` 进程级长连接，`max_retries=0`，流式；首 token 3 秒没到切 Fallback；JSON 解析失败切 Fallback 重试 1 次；pydantic schema 转 `json_schema` strict 的函数；`extra_body={"enable_thinking": False}`；端点、模型和 Key 全部读 `ASI_ONE_*` 与 `FALLBACK_*`。
