@@ -91,7 +91,7 @@
 		- 信封体积：对照本机 `uagents_core` 源码确认 payload 的编码方式（预期 base64，体积约 ×1.33），用制表符和引号密集的最坏内容按 PRD 8.2 上限构造 `AuditRequest`，量完整信封体积 ≤ 256 KB。
 	- 延后实测：无。
 
-- [ ] **M3** `[Main]` Scout：GitHub 抓取与裁剪（原 T05）
+- [x] **M3** `[Main]` Scout：GitHub 抓取与裁剪（原 T05）
 	- 范围：`agents/repocrew/github.py`、`agents/repocrew/scout.py`（处理逻辑和命令行入口）、`agents/tests/`。
 	- 内容：PRD 8.1 调用预算，`Coordinator` 用的 `commits/HEAD` 函数也放这里；进程级长连接 `httpx` 客户端；`raw` 请求带 Token；剩余额度低于 50 停止冷启动；404、409、403、429、5xx 映射；8.2 忽略规则、`repo_no_code`、片段优先级与全部上限；`treeSummary` ≤ 16 KB；`citablePaths` ≤ 600 条且 ≤ 32 KB；`truncated`；同主机重定向最多 2 跳；单文件超过 512 KB 停止读取；prod profile 没有 Token 时拒绝启动；只访问两个 GitHub 主机，路径段全部 URL 编码。
 	- 离线验收：
