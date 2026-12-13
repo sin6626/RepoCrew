@@ -1,8 +1,9 @@
 # Workflow Config
 
 - **Project**: RepoCrew
-- **Default Track**: Track 1（0→1 完整轨）
+- **Default Track**: Track 1（0→1 完整轨 · 黑客松高速迭代）
 - **Branch Strategy**: main（空仓新项目直接在 main 推进）
+- **Stage 2 Ryugi Policy**: 高速迭代阶段**跳过 Ryugi 多轮交互画板展示**；阶段 2 仅交付「视觉层技术栈选型 + 设计师/标杆风格调研」供 Sin 选定方向后直接锁定 `TechStack.md` 进入阶段 3，仅在 Sin 主动提出抠细节时再开启 Ryugi 画板
 - **Production Red Line**: 未经 Sin 明确放行，严禁擅自部署生产或公开提交 Merry Shipmas 最终评审
 
 ## Models（Sin 已确认）
