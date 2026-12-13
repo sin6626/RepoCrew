@@ -179,7 +179,7 @@
 		- 消费者冒烟：不带样式的占位 `App.tsx` 在 `ops/dev-up.sh` 加 `ops/seed-local-kv.sh` 环境下，跑通预设回放、冷启动直播和导览步进各一次，截图或日志作证据。
 	- 延后实测：无。
 
-- [ ] **U1** `[UI]` 双主题 token、字体、顶栏与首页（原 T16 和 T17）
+- [x] **U1** `[UI]` 双主题 token、字体、顶栏与首页（原 T16 和 T17）
 	- 范围：`web/src/theme/`（`tokens.css`、主题 store、`repocrew-paper` 和 `repocrew-blueprint` 两个 Shiki 主题）、`web/index.html`（防 FOUC 脚本）、`web/src/components/ui/`（`pnpm dlx shadcn@4.24.1` 初始化 Base 版及所需组件）、`web/src/components/TopBar.tsx`、`web/src/components/home/`、`web/src/App.tsx`、`web/src/main.tsx`、`web/src/i18n/*.ts`、`web/package.json`（只加 `TechStack.md` 5.1 列出的包）、字体引入。
 	- 设计依据：高速迭代免 Ryugi 画板，按 `TechStack.md` 方向 A 制图台双主题规范直接实现，并在真实浏览器里自查。本条对应 6.2、6.5、6.6 的首屏、6.8、6.9。
 	- 内容：两套主题与切换器；语言切换器只调用 `i18n.ts`；首屏图纸、仓库输入框（校验用 `repoInput.ts`）、4 张文字预设卡片 A-01 到 A-04（`fetchai/uAgents` 第一张），点击后交给 `useRepoRun`。
