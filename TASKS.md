@@ -296,7 +296,7 @@
 	- 范围：`web/functions/badge/[owner]/[repo].ts`、`web/functions/tour/` 的 OG 改写、`web/src/lib/ask.ts`、`web/src/lib/share.ts` 及其测试。
 	- 内容：`GET /badge/:owner/:repo.svg` 只读 KV，≤ 5 KB，`Cache-Control: max-age=3600`，不触发分析；Pages Functions 用 `HTMLRewriter` 按 `lang` 输出 `og:title` 和 `og:description`（取 `headline`）；`ask.ts` 封装追问请求、6 轮上下文与分块拼接；`share.ts` 生成分享链接（带 `lang` 和 `sha`）、徽章 Markdown 与 ≤ 2000 字符的架构摘要。
 
-- [ ] **V2-U1** `[UI]` 指着图追问界面，以及分享、徽章和架构摘要的一键复制
+- [x] **V2-U1** `[UI]` 指着图追问界面，以及分享、徽章和架构摘要的一键复制
 	- 内容：抽屉内针对节点追问（默认 `Architect`）、全局针对仓库追问、三专家切换、标签页内 6 轮上下文；引用路径一律经 `links.ts` 渲染成锁定 commit 的链接；超限显示剩余等待时间；复制分享链接、徽章 Markdown 和架构摘要。
 
 - [ ] **V2-U2** `[UI]` 只在 `isLive` 时触发的签名动效，以及双端四语自查
