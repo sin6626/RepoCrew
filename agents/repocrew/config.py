@@ -38,6 +38,17 @@ class Settings:
 		return value
 
 
+def _port(name: str, default: int) -> int:
+	"""An optional override from the environment or the env file, e.g. when another service already holds a port.
+	Unset, the documented default applies; anything but a TCP port stops the agent at start."""
+	value = os.environ.get(name, "").strip()
+	if not value:
+		return default
+	if not value.isdigit() or not 0 < int(value) < 65536:
+		raise ValueError(f"{name} must be a TCP port, got {value!r}")
+	return int(value)
+
+
 def load_settings(profile: str | None = None) -> Settings:
 	profile = profile or os.environ.get("REPOCREW_PROFILE", "dev")
 	if profile not in ("dev", "prod"):
@@ -53,8 +64,8 @@ def load_settings(profile: str | None = None) -> Settings:
 		profile=profile,
 		env_file=env_file,
 		cache_dir=Path(os.environ.get("REPOCREW_CACHE_DIR") or _CACHE_DIR[profile]),
-		ports={name: base + offset for offset, name in enumerate(AGENT_NAMES)},
-		bridge_port=_BRIDGE_PORT[profile],
+		ports={name: _port(f"REPOCREW_{name.upper()}_PORT", base + offset) for offset, name in enumerate(AGENT_NAMES)},
+		bridge_port=_port("REPOCREW_BRIDGE_PORT", _BRIDGE_PORT[profile]),
 		mailbox=profile == "prod",
 	)
 
