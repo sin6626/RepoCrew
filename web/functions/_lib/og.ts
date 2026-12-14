@@ -10,10 +10,30 @@ const COPY: Record<OgLang, { title: string; fallback: string }> = {
 	ko: { title: "RepoCrew 시스템 맵", fallback: "세 명의 Fetch.ai 에이전트가 이 저장소의 인터랙티브 시스템 맵, 5단계 투어, 코드 리뷰를 만듭니다." },
 };
 
-/** PRD 7.1 prefixes: zh-TW and zh-HK read as zh; anything else unknown reads as en. */
-export function ogLang(value: string | null): OgLang {
-	const primary = value?.trim().toLowerCase().split(/[-_]/)[0];
-	return LANGS.find((lang) => lang === primary) ?? "en";
+/** PRD 7.1 prefixes: zh-TW and zh-HK read as zh, and likewise ja-*, ko-*, en-*. */
+function matchLang(tag: string | null | undefined): OgLang | undefined {
+	const primary = tag?.trim().toLowerCase().split(/[-_]/)[0];
+	return LANGS.find((lang) => lang === primary);
+}
+
+/** The supported language the visitor weights highest: `q` defaults to 1, `q=0` and unreadable weights drop out, ties keep header order. */
+function acceptedLang(header: string | null): OgLang | undefined {
+	const entries = (header ?? "").split(",").map((entry) => {
+		const [tag, ...params] = entry.split(";");
+		const q = params.find((param) => /^\s*q\s*=/i.test(param))?.split("=")[1];
+		return { lang: matchLang(tag), q: q === undefined ? 1 : Number(q) };
+	});
+	return entries.filter((entry) => entry.lang && entry.q > 0).sort((a, b) => b.q - a.q)[0]?.lang;
+}
+
+/** PRD 7.1, server side: a supported `?lang=`, then `Accept-Language`, then en (the same order the SPA follows). */
+export function ogLang(param: string | null, acceptLanguage: string | null): OgLang {
+	return matchLang(param) ?? acceptedLang(acceptLanguage) ?? "en";
+}
+
+/** Only a full HTML page is rewritten: a 304, a 404 or anything that is not HTML goes out as it came. */
+export function rewritable(status: number, contentType: string | null): boolean {
+	return status === 200 && (contentType?.includes("text/html") ?? false);
 }
 
 export function escapeAttribute(text: string): string {

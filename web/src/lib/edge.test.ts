@@ -1,7 +1,7 @@
 // The Pages Functions' pure helpers (web/functions/_lib), tested here because vitest only runs under web/src.
 import { describe, expect, it } from "vitest";
 import { BADGE_MAX_BYTES, badgeText, escapeXml, renderBadge } from "../../functions/_lib/badge";
-import { escapeAttribute, ogLang, ogTags, ogText } from "../../functions/_lib/og";
+import { escapeAttribute, ogLang, ogTags, ogText, rewritable } from "../../functions/_lib/og";
 import { LANGS } from "./i18n";
 import { flask } from "./testFixtures";
 
@@ -38,7 +38,37 @@ describe("tour Open Graph text (PRD V2-02)", () => {
 			titles.add(text.title);
 		}
 		expect(titles.size).toBe(4);
-		expect([ogLang("zh-TW"), ogLang("JA"), ogLang("ko_KR"), ogLang("fr"), ogLang(null)]).toEqual(["zh", "ja", "ko", "en", "en"]);
+		expect([ogLang("zh-TW", null), ogLang("JA", null), ogLang("ko_KR", null), ogLang("fr", null), ogLang(null, null)]).toEqual(["zh", "ja", "ko", "en", "en"]);
+	});
+
+	it("reads Accept-Language when the link has no lang (PRD 7.1, BUG-V2-04)", () => {
+		expect(ogLang(null, "zh-CN,zh;q=0.9,en;q=0.8")).toBe("zh");
+		expect(ogLang(null, "zh-HK")).toBe("zh");
+		expect(ogLang(null, "ja,en;q=0.5")).toBe("ja");
+		expect(ogLang(null, "ko-KR,ko;q=0.9")).toBe("ko");
+		// Weight beats order, an unsupported first choice is skipped, q=0 means "not this one", ties keep header order.
+		expect(ogLang(null, "fr-FR,ja;q=0.7,ko;q=0.9")).toBe("ko");
+		expect(ogLang(null, "ja-JP;q=0.8, ko-KR")).toBe("ko");
+		expect(ogLang(null, "zh;q=0,ja;q=0.5")).toBe("ja");
+		expect(ogLang(null, "zh;q=0.000,en;q=0.1")).toBe("en");
+		expect(ogLang(null, "ja, ko")).toBe("ja");
+		expect(ogLang(null, "ja ; Q = 0.5 , KO ; q = 0.9")).toBe("ko");
+	});
+
+	it("lets an explicit lang win and falls back to en on headers it cannot use", () => {
+		expect(ogLang("ja", "zh-CN,zh;q=0.9")).toBe("ja");
+		expect(ogLang("en", "ko-KR")).toBe("en");
+		// The SPA's order: a lang it does not support counts as absent, so the browser's language decides.
+		expect(ogLang("fr", "ko-KR")).toBe("ko");
+		for (const header of [null, "", "*", ";;;,q=abc", "zh;q=abc", "ja;q=", "fr-FR,de;q=0.9", "zh;q=0", ",,,", "x".repeat(4096)]) {
+			expect(ogLang(null, header)).toBe("en");
+		}
+	});
+
+	it("rewrites only a full HTML page", () => {
+		expect(rewritable(200, "text/html; charset=utf-8")).toBe(true);
+		for (const status of [304, 404, 500, 206]) expect(rewritable(status, "text/html; charset=utf-8")).toBe(false);
+		for (const type of ["application/json", "image/svg+xml", null]) expect(rewritable(200, type)).toBe(false);
 	});
 
 	it("falls back to localized copy and lists each tag once", () => {

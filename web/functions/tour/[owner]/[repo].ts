@@ -1,5 +1,5 @@
 import type { Env } from "../../_lib/bridge";
-import { type OgAnalysis, escapeAttribute, ogLang, ogTags, ogText } from "../../_lib/og";
+import { type OgAnalysis, escapeAttribute, ogLang, ogTags, ogText, rewritable } from "../../_lib/og";
 
 const OWNER = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/;
 const REPO = /^[A-Za-z0-9._-]{1,100}$/;
@@ -18,12 +18,12 @@ async function findAnalysis(kv: KVNamespace, owner: string, repo: string, lang: 
 // the title and the Open Graph and Twitter tags per repository and language. KV only: no Coordinator, no GitHub.
 export const onRequestGet: PagesFunction<Env, "owner" | "repo"> = async ({ env, params, request, next }) => {
 	const page = await next();
-	if (!page.headers.get("Content-Type")?.includes("text/html")) return page;
+	if (!rewritable(page.status, page.headers.get("Content-Type"))) return page;
 	const url = new URL(request.url);
 	const owner = String(params.owner);
 	const repo = String(params.repo);
 	const valid = OWNER.test(owner) && REPO.test(repo);
-	const lang = ogLang(url.searchParams.get("lang"));
+	const lang = ogLang(url.searchParams.get("lang"), request.headers.get("Accept-Language"));
 	const sha = url.searchParams.get("sha")?.toLowerCase() ?? null;
 	const analysis = valid ? await findAnalysis(env.REPOCREW_KV, owner, repo, lang, sha && SHA.test(sha) ? sha : null) : null;
 	const text = valid ? ogText(analysis, owner, repo, lang) : ogText(null, "RepoCrew", "tour", lang);
