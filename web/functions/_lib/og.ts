@@ -1,4 +1,5 @@
 // PRD V2-02: Open Graph text for a shared tour, in the link's language. Pure, so it is unit-tested.
+import { type KvRead, readJson } from "./kv";
 
 export type OgLang = "en" | "zh" | "ja" | "ko";
 const LANGS: readonly OgLang[] = ["en", "zh", "ja", "ko"];
@@ -48,6 +49,20 @@ export interface OgAnalysis {
 export interface OgText {
 	title: string;
 	description: string;
+}
+
+/**
+ * KV only: this commit's analysis when the link names one, then `latest:` in `lang`, then `latest:` in English.
+ * `undefined` when KV itself fails (an outage, or the free tier's daily read limit): the page then goes out untouched.
+ */
+export async function findAnalysis(read: KvRead, owner: string, repo: string, lang: OgLang, sha: string | null): Promise<OgAnalysis | null | undefined> {
+	const name = `${owner.toLowerCase()}/${repo.toLowerCase()}`;
+	const latest = async (code: OgLang) => readJson<OgAnalysis>(read, await read(`latest:${name}:${code}`));
+	try {
+		return (sha ? await readJson<OgAnalysis>(read, `analysis:${name}@${sha}:${lang}`) : null) ?? (await latest(lang)) ?? (lang === "en" ? null : await latest("en"));
+	} catch {
+		return undefined;
+	}
 }
 
 export function ogText(analysis: OgAnalysis | null, owner: string, repo: string, lang: OgLang): OgText {

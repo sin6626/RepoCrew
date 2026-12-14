@@ -1,7 +1,9 @@
 // The Pages Functions' pure helpers (web/functions/_lib), tested here because vitest only runs under web/src.
 import { describe, expect, it } from "vitest";
-import { BADGE_MAX_BYTES, badgeText, escapeXml, renderBadge } from "../../functions/_lib/badge";
-import { escapeAttribute, ogLang, ogTags, ogText, rewritable } from "../../functions/_lib/og";
+import { BADGE_MAX_BYTES, badgeText, escapeXml, findCounts, renderBadge } from "../../functions/_lib/badge";
+import type { KvRead } from "../../functions/_lib/kv";
+import { escapeAttribute, findAnalysis, ogLang, ogTags, ogText, rewritable } from "../../functions/_lib/og";
+import { acceptsBody } from "../../functions/_lib/request";
 import { LANGS } from "./i18n";
 import { flask } from "./testFixtures";
 
@@ -82,5 +84,54 @@ describe("tour Open Graph text (PRD V2-02)", () => {
 
 	it("escapes everything an analysis could smuggle into an attribute", () => {
 		expect(escapeAttribute(`"><script>x</script>' & <`)).toBe("&quot;&gt;&lt;script&gt;x&lt;/script&gt;&#39; &amp; &lt;");
+	});
+});
+
+/** A KV namespace as a plain map; `fail` makes every read reject like an outage or an exhausted daily read limit. */
+function kv(values: Record<string, unknown>, fail = false): KvRead & { keys: string[] } {
+	const keys: string[] = [];
+	const read = async (key: string) => {
+		keys.push(key);
+		if (fail) throw new Error("KV GET failed: 429 Too Many Requests");
+		const value = values[key];
+		return value === undefined ? null : typeof value === "string" ? value : JSON.stringify(value);
+	};
+	return Object.assign(read, { keys });
+}
+
+const SHA = "49943b5a94413a530761350f04e896f76e8d620e";
+
+describe("KV reads in the edge functions (Advisor R4)", () => {
+	it("finds the shared commit, then latest in the language, then latest in English", async () => {
+		const [en, ja] = [flask("en"), flask("ja")];
+		const store = { [`analysis:pallets/flask@${SHA}:ja`]: ja, "latest:pallets/flask:en": "analysis:en", "analysis:en": en };
+		expect(await findAnalysis(kv(store), "Pallets", "Flask", "ja", SHA)).toEqual(ja);
+		const fallback = kv(store);
+		expect(await findAnalysis(fallback, "pallets", "flask", "ko", null)).toEqual(en);
+		expect(fallback.keys).toEqual(["latest:pallets/flask:ko", "latest:pallets/flask:en", "analysis:en"]);
+		expect(await findAnalysis(kv({}), "nobody", "nothing", "en", null)).toBeNull();
+	});
+
+	it("tells a KV failure apart from a miss, so the tour page goes out untouched instead of a 500", async () => {
+		expect(await findAnalysis(kv({}, true), "pallets", "flask", "en", SHA)).toBeUndefined();
+		expect(await findAnalysis(kv({ "latest:pallets/flask:en": "analysis:en", "analysis:en": "{not json" }), "pallets", "flask", "en", null)).toBeUndefined();
+	});
+
+	it("counts modules and findings from the first language that has an analysis, and reads explore when KV fails", async () => {
+		const zh = flask("zh");
+		expect(await findCounts(kv({ "latest:pallets/flask:zh": "analysis:zh", "analysis:zh": zh }), "Pallets", "Flask")).toEqual({ modules: 10, findings: 6 });
+		expect(await findCounts(kv({}), "pallets", "flask")).toBeNull();
+		expect(await findCounts(kv({}, true), "pallets", "flask")).toBeNull();
+		expect(renderBadge(await findCounts(kv({}, true), "pallets", "flask"))).toContain(">explore<");
+	});
+});
+
+describe("bridge POST bodies (Advisor R5)", () => {
+	it("forwards only POSTs declared as JSON, so a cross-site simple request never reaches the Coordinator", () => {
+		for (const type of ["application/json", "Application/JSON; charset=utf-8", " application/json ;charset=UTF-8"]) expect(acceptsBody("POST", type)).toBe(true);
+		for (const type of [null, "", "text/plain", "text/plain;charset=UTF-8", "application/x-www-form-urlencoded", "multipart/form-data; boundary=x", "application/jsonp", "application/json-patch+json"]) {
+			expect(acceptsBody("POST", type)).toBe(false);
+		}
+		expect(acceptsBody("GET", null)).toBe(true);
 	});
 });

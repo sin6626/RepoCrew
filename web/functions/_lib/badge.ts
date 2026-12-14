@@ -1,4 +1,5 @@
 // PRD V2-03: the README badge. Pure, so it is unit-tested; the route only reads KV.
+import { type KvRead, readJson } from "./kv";
 
 export const BADGE_MAX_BYTES = 5 * 1024;
 
@@ -12,6 +13,27 @@ export interface BadgeCounts {
 }
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
+
+interface StoredAnalysis {
+	map?: { nodes?: unknown[] };
+	audit?: { findings?: unknown[] } | null;
+}
+
+/**
+ * KV only: the first language with an analysis. A README view never starts an analysis. When KV itself fails (an
+ * outage, or the free tier's daily read limit) the badge reads "explore" instead of breaking every README it is in.
+ */
+export async function findCounts(read: KvRead, owner: string, repo: string): Promise<BadgeCounts | null> {
+	try {
+		for (const lang of ["en", "zh", "ja", "ko"]) {
+			const analysis = await readJson<StoredAnalysis>(read, await read(`latest:${owner.toLowerCase()}/${repo.toLowerCase()}:${lang}`));
+			if (analysis?.map?.nodes) return { modules: analysis.map.nodes.length, findings: analysis.audit?.findings?.length ?? 0 };
+		}
+	} catch {
+		return null;
+	}
+	return null;
+}
 
 export function badgeText(counts: BadgeCounts | null): string {
 	return counts ? `${plural(counts.modules, "module")} · ${plural(counts.findings, "finding")}` : "explore";

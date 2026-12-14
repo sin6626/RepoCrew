@@ -1,3 +1,5 @@
+import { acceptsBody } from "./request";
+
 export interface Env {
 	BRIDGE_URL: string;
 	BRIDGE_SECRET: string;
@@ -12,6 +14,7 @@ export function unavailable(): Response {
 
 // The only path to the Coordinator. No answer within 5 seconds, a refused secret or a 5xx all read as backend_unavailable.
 export async function forward(env: Env, request: Request, path: string): Promise<Response> {
+	if (!acceptsBody(request.method, request.headers.get("Content-Type"))) return Response.json({ error: "invalid_input" }, { status: 415 });
 	const headers = new Headers({ "X-Bridge-Secret": env.BRIDGE_SECRET ?? "", "Content-Type": "application/json" });
 	const clientIp = request.headers.get("CF-Connecting-IP");
 	if (clientIp) {
