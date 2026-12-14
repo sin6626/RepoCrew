@@ -62,12 +62,23 @@ describe("dev logging (PRD 8.8)", () => {
 		expect(log.mock.lastCall![0]).toMatchObject({ statusCode: 200, method: "GET", url: "/api/runs/run_1/events?after=3", params: { after: 3 }, headers: { Accept: "application/json" } });
 	});
 
+	it("posts follow-up questions to /api/ask and logs them like every other call", async () => {
+		const log = vi.fn<(entry: ApiLogEntry) => void>();
+		const question = { repo: "pallets/flask", sha: "a".repeat(40), lang: "zh" as const, agent: "scout" as const, nodeId: "app", question: "Where?", history: [] };
+		const client = createApi({ fetch: respond(200, { runId: "run_ask" }), dev: true, log });
+		expect(await client.postAsk(question)).toMatchObject({ runId: "run_ask" });
+		expect(log).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 200, method: "POST", url: "/api/ask", params: question }));
+		expect(await createApi({ fetch: respond(503, { error: "backend_unavailable" }), dev: false }).postAsk(question)).toEqual({ error: "backend_unavailable" });
+		expect(await createApi({ fetch: respond(502, "<html>"), dev: false }).postAsk(question)).toEqual({ error: "backend_unavailable" });
+	});
+
 	it("stays silent in production builds", async () => {
 		vi.stubEnv("DEV", false);
 		const log = vi.fn();
 		const quiet = createApi({ fetch: respond(200, { runId: "run_1" }), log });
 		await quiet.postRun({ repo: "pallets/flask", lang: "en" });
 		await quiet.getAnalysis("pallets", "flask", "en");
+		await createApi({ fetch: respond(200, { runId: "run_ask" }), log }).postAsk({ repo: "pallets/flask", sha: "a".repeat(40), lang: "en", agent: "architect", question: "Why?", history: [] });
 		expect(log).not.toHaveBeenCalled();
 	});
 });

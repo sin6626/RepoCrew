@@ -1,6 +1,15 @@
 import type { Dict } from "./en";
 
 export const ko = {
+	// V2-04 architecture summary card (web/src/lib/share.ts); the Markdown leaves the page, so these are plain words.
+	share: {
+		summaryTitle: "아키텍처 요약",
+		modules: "모듈",
+		findings: "발견",
+		highlight: "장점",
+		risk: "위험",
+		openTour: "인터랙티브 투어 열기",
+	},
 	languages: {
 		en: "English",
 		zh: "中文",

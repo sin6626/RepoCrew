@@ -1,6 +1,15 @@
 import type { Dict } from "./en";
 
 export const zh = {
+	// V2-04 architecture summary card (web/src/lib/share.ts); the Markdown leaves the page, so these are plain words.
+	share: {
+		summaryTitle: "架构摘要",
+		modules: "模块",
+		findings: "发现",
+		highlight: "亮点",
+		risk: "槽点",
+		openTour: "打开交互漫游图",
+	},
 	languages: {
 		en: "English",
 		zh: "中文",

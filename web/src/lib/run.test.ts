@@ -20,6 +20,7 @@ function backend(options: { kv?: (lang: Lang) => Analysis | null; run?: (request
 			posted.push(request);
 			return options.run?.(request) ?? { runId: "run_live" };
 		}),
+		postAsk: vi.fn(async () => ({ error: "backend_unavailable" as const })),
 		getEvents: vi.fn(async (_runId: string, after: number): Promise<EventsResult> => {
 			const visible = log.slice(0, released);
 			const last = visible[visible.length - 1];

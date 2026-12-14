@@ -1,5 +1,14 @@
 // Logic-layer keys (languages, errors, actions) come from Main; UI keys follow. Every key exists in all four files.
 export const en = {
+	// V2-04 architecture summary card (web/src/lib/share.ts); the Markdown leaves the page, so these are plain words.
+	share: {
+		summaryTitle: "Architecture summary",
+		modules: "Modules",
+		findings: "Findings",
+		highlight: "Highlight",
+		risk: "Risk",
+		openTour: "Open the interactive tour",
+	},
 	languages: {
 		en: "English",
 		zh: "中文",
