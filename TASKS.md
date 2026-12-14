@@ -327,7 +327,7 @@ v1 可滑项仍记在这里：异语言请求撞上在飞 run 时的排队逻辑
 		- Python 与 TypeScript 对同一组地图（共享 fixture 加含环图）的 6 个指标逐字段相等。
 		- 变异验证至少覆盖：同仓拒绝、跨仓证据剔除、编造路径剔除、URL 剔除、`Auditor` 超时降级 `partial`、桥接鉴权与限额。
 
-- [ ] **V3-U1** `[UI]` Repo Duel 双画布架构对比界面（PRD V3-01）
+- [x] **V3-U1** `[UI]` Repo Duel 双画布架构对比界面（PRD V3-01）
 	- 范围：`web/src/components/` 下的 Repo Duel 界面、`App.tsx` 的 `/duel` 路由与主站导航入口，只消费 `web/src/lib/duel.ts`、`route.ts`、`api.ts`，不改受保护逻辑层。
 	- 内容：主站导航 **Repo Duel** 入口；输入两个仓库或选 `DUEL_PRESETS`；两画布并排（复用 `buildGraph`）；两个代码计算维度（模块复杂度：节点数、连线数；依赖耦合度：连线数除以节点数、最大入度、最大出度、环的个数）；`Auditor` 对比结论，两边证据经 `links.ts` 渲染成锁定 commit 的链接；**交换左右** 按钮调用 `swap()` 后用 `duelHref` 同步 URL；`verdictError` 时显示降级提示和重试；四语文案、双主题、1440 与 375 自查。
 
