@@ -27,9 +27,13 @@ from repocrew.models import (
 	AuditRequest,
 	AuditResponse,
 	Coverage,
+	ArchitectureMap,
+	AuditReport,
 	DuelApiRequest,
+	DuelMetrics,
 	DuelRequest,
 	DuelResponse,
+	DuelResult,
 	DuelVerdict,
 	FileRef,
 	EventsResponse,
@@ -37,6 +41,7 @@ from repocrew.models import (
 	Finding,
 	GithubUsage,
 	GraphEdge,
+	GraphNode,
 	JobResponse,
 	LocalizeRequest,
 	LocalizeResponse,
@@ -48,6 +53,8 @@ from repocrew.models import (
 	ScoutRequest,
 	ScoutResponse,
 	StageEvent,
+	StageRecord,
+	TourStep,
 	envelope_bytes,
 	json_bytes,
 )
@@ -94,7 +101,13 @@ def samples(snapshot: RepoSnapshot, analysis: Analysis) -> list:
 		StageEvent(runId="r3", seq=4, stage="run", agentAddress="agent1qcoordinator", status="done", elapsedMs=4200, runStatus="done", answer=AskAnswer(agent="architect", text="See `src/flask/app.py`.", citations=[FileRef(path="src/flask/app.py")])),
 		DuelVerdict(summary="Flask is flatter.", evidenceA=[map_.nodes[0].files[0]], evidenceB=[]),
 		DuelRequest(runId="r4", mapA=map_, auditA=audit, mapB=map_, auditB=audit, lang="en"),
+		DuelRequest(runId="r4", mapA=map_, mapB=map_, auditB=audit, lang="zh"),
 		DuelResponse(runId="r4", error="agent_timeout", model="asi1-mini", provider="asi-one"),
+		DuelResponse(runId="r4", verdict=DuelVerdict(summary="Flask is flatter.", evidenceA=[map_.nodes[0].files[0]], evidenceB=[map_.nodes[1].files[0]]), model="asi1-mini", provider="asi-one"),
+		METRICS,
+		duel_result(analysis),
+		duel_result(analysis, partial=True),
+		StageEvent(runId="r4", seq=9, stage="run", agentAddress="agent1qcoordinator", status="done", elapsedMs=900, runStatus="partial", duel=duel_result(analysis, partial=True)),
 		RunRequest(repo="pallets/flask", lang="en", sha=snapshot.repo.commitSha, retry="auditor"),
 		RunResponse(analysis=analysis, stale=True),
 		RunResponse(error="client_rate_limited", retryAfterSec=412),
@@ -103,6 +116,15 @@ def samples(snapshot: RepoSnapshot, analysis: Analysis) -> list:
 		DuelApiRequest(a="pallets/flask", b="honojs/hono", lang="ko"),
 		JobResponse(runId="r5"),
 	]
+
+
+METRICS = DuelMetrics(nodeCount=10, edgeCount=24, couplingRatio=2.4, maxInDegree=4, maxOutDegree=9, cycleCount=8)
+
+
+def duel_result(analysis: Analysis, partial: bool = False) -> DuelResult:
+	verdict = None if partial else DuelVerdict(summary="Flask is flatter.", evidenceA=[analysis.map.nodes[0].files[0]], evidenceB=[analysis.map.nodes[1].files[0]])
+	stage = StageRecord(stage="auditor", agentAddress="agent1qauditor", status="timeout" if partial else "done", startedAt="2026-12-14T10:00:00.000+00:00", durationMs=10000 if partial else 2100, error="agent_timeout" if partial else None)
+	return DuelResult(runId="r4", status="partial" if partial else "done", lang="en", repoA=analysis, repoB=analysis, metricsA=METRICS, metricsB=METRICS, verdict=verdict, stage=stage, createdAt="2026-12-14T10:00:02.000+00:00")
 
 
 def test_every_contract_model_has_a_sample(flask_snapshot, flask_en):
@@ -133,6 +155,19 @@ def test_risk_finding_requires_severity():
 def test_partial_status_matches_missing_audit(flask_en):
 	with pytest.raises(ValueError, match="partial"):
 		Analysis.parse_obj(flask_en.dict() | {"status": "partial"})
+
+
+def test_partial_duel_means_no_verdict(flask_en):
+	with pytest.raises(ValueError, match="partial"):
+		DuelResult.parse_obj(duel_result(flask_en).dict() | {"status": "partial"})
+	with pytest.raises(ValueError, match="partial"):
+		DuelResult.parse_obj(duel_result(flask_en, partial=True).dict() | {"status": "done"})
+
+
+def test_events_without_a_duel_keep_their_v1_and_v2_wire_shape(flask_en):
+	event = StageEvent(runId="r1", seq=0, stage="run", agentAddress="agent1qcoordinator", status="done", elapsedMs=1, runStatus="done", analysis=flask_en)
+	assert json.loads(event.json())["duel"] is None
+	assert StageEvent.parse_obj({k: v for k, v in json.loads(event.json()).items() if k != "duel"}) == event
 
 
 def _fill(pattern: str, budget: int, max_lines: int) -> str:
@@ -187,3 +222,30 @@ def test_envelope_payload_is_base64_of_the_model_json(flask_snapshot):
 	envelope.encode_payload(message.model_dump_json())
 	assert base64.b64decode(envelope.payload).decode() == message.model_dump_json()
 	assert len(envelope.payload) == 4 * -(-len(message.model_dump_json().encode()) // 3)
+
+
+def worst_case_map(tag: str) -> ArchitectureMap:
+	"""Far past what Architect's 2500-token answer (or a 3000-token translation) can hold: 10 nodes, 24 edges, 5 steps, long CJK text."""
+	cjk = "架" * 160
+	ref = lambda i: FileRef(path=f"src/{tag}/" + "深" * 30 + f"/module_{i:02}.py", startLine=1, endLine=150)
+	nodes = [GraphNode(id=f"node-{i}", kind="service", label="模" * 24, summary=cjk, files=[ref(j) for j in range(5)]) for i in range(10)]
+	edges = [GraphEdge(id=f"e{i}", source=f"node-{i % 10}", target=f"node-{(i + 1) % 10}", kind="calls", label="连" * 32, evidence=[ref(j) for j in range(3)]) for i in range(24)]
+	tour = [TourStep(index=i, title="导" * 40, narration=cjk, focusNodeIds=["node-0", "node-1", "node-2"], focusEdgeIds=["e1", "e2", "e3"]) for i in range(1, 6)]
+	return ArchitectureMap(headline="总" * 200, nodes=nodes, edges=edges, tour=tour)
+
+
+def worst_case_audit(tag: str) -> AuditReport:
+	ref = lambda i: FileRef(path=f"src/{tag}/" + "深" * 30 + f"/module_{i:02}.py", startLine=1, endLine=150)
+	findings = [Finding(id=f"f{i}", type="risk", category="coupling", severity="high", nodeIds=[f"node-{j}" for j in range(10)], title="题" * 40, detail="详" * 200, evidence=[ref(j) for j in range(5)]) for i in range(6)]
+	return AuditReport(headline="审" * 200, findings=findings)
+
+
+def test_duel_request_envelope_stays_far_below_the_message_budget(flask_en):
+	sender = Identity.from_seed("envelope-size-test-sender", 0)
+	target = Identity.from_seed("envelope-size-test-target", 0).address
+	worst = DuelRequest(runId="run_" + "x" * 32, mapA=worst_case_map("a"), auditA=worst_case_audit("a"), mapB=worst_case_map("b"), auditB=worst_case_audit("b"), lang="zh")
+	realistic = DuelRequest(runId="run_" + "x" * 32, mapA=flask_en.map, auditA=flask_en.audit, mapB=flask_en.map, auditB=flask_en.audit, lang="en")
+	assert envelope_bytes(worst, sender, target) <= MAX_AGENT_MESSAGE_BYTES
+	assert envelope_bytes(realistic, sender, target) <= MAX_AGENT_MESSAGE_BYTES // 8
+	answer = DuelResponse(runId="run_" + "x" * 32, verdict=DuelVerdict(summary="比" * 2000, evidenceA=worst.mapA.nodes[0].files, evidenceB=worst.mapB.nodes[0].files), model="m" * 64, provider="fallback")
+	assert envelope_bytes(answer, sender, target) <= MAX_AGENT_MESSAGE_BYTES // 8

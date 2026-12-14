@@ -310,6 +310,29 @@ v1 可滑项仍记在这里：异语言请求撞上在飞 run 时的排队逻辑
 - PRD V3-02 Shelled AI 融合：`sin6626/RepoCrew` 连接 Shelled，至少一个版本通过 Shelled 交付；Sin 发 3 行私密反馈。
 - 前置：Sin 在 12/14 前到 `app.merryshipmas.com` 查 Shelled playbook 原文。
 
+串行推进，顺序为 V3-M1、V3-U1，每条都要经 Reviewer 通过后再勾选并推送。V3-02 由 Sin 在晚间自行完成。
+
+- [ ] **V3-M1** `[Main]` 后端双仓对比管线与前端受保护逻辑层（PRD V3-01）
+	- 范围：`agents/repocrew/duel.py`（新建）、`models.py`（`DuelMetrics`、`DuelResult`、`StageEvent.duel`，`DuelRequest.auditA`/`auditB` 可空）、`prompts/`、`auditor.py`、`coordinator.py`（`DuelService`）、`cache.py`、`limits.py`、`lang.py`、`bridge.py`、`validate.py`、`web/functions/api/duel/index.ts`、`agents/tests/fake_llm.py`、`agents/tests/`、`shared/fixtures/duel-metrics.json`、重新生成的 `shared/contract.schema.json` 与 `web/src/lib/contract.gen.ts`，以及 `web/src/lib/route.ts`、`api.ts`、`duel.ts`（新建）及其测试。
+	- 内容：
+		- 入口：`POST /api/duel` 经 `forward()` 转到 `POST /bridge/duel`，入参 `{ a, b, lang }`，返回 `{ runId }` 或 `{ error, retryAfterSec }`；两边进度、`Auditor` 对比发言和终态 `run` 事件的 `duel: DuelResult` 都经已有的事件接口返回。
+		- 两仓：同仓（规范化后相同）或非法输入返回 `invalid_input`；两仓各走一次 `request_run`，沿用同一套缓存、single-flight、`localize` 与冷启动限额；任一边失败，duel 以该边的错误码失败。
+		- 代码计算：`compute_metrics` 与 `computeMapMetrics` 逐步同构，`shared/fixtures/duel-metrics.json` 用手算值钉住两端：节点数、去重有效连线数、连线数除以节点数（整数运算四舍五入到 2 位）、最大入度、最大出度、简单环个数（Johnson 算法，自环算 1 个，上限 1000）。
+		- 结论：`DuelRequest` 不带 `snapshot`，两仓数据各用独立随机 nonce 定界；`Auditor` 与 `Coordinator` 各用 `validate_verdict` 校验一次：证据只留本仓 `map` 与 `audit` 已引用的路径，跨仓与编造路径剔除，行号过 V2，两边各至少 1 条；摘要剔除 URL、链接与代码块并过语种检查。
+		- 降级：`Auditor` 超时（10 秒）、报错或输出无效时，duel 以 `partial` 结束，`verdict` 为空，两仓 `Analysis` 和指标照常返回。
+		- 缓存与限额：结论按有序对 `A vs B` 与两边 `sha`、`lang` 存本机原子文件，不进 KV；只有需要 LLM 的结论才计入单 IP 10 分钟 10 次、全局并发 4 个和每日 LLM 预算，`finally` 归还。
+		- 前端逻辑层：`/duel` 与 `/duel/<o1>/<r1>/vs/<o2>/<r2>?lang=` 路由与 `duelHref`；`postDuel`；`DUEL_PRESETS`；`useRepoDuel` 先读 KV 立即出两画布与指标，后端离线时保留两画布并给出 `verdictError`；`swap()` 本地交换左右、不重新请求；切换语言保留现有两画布。
+	- 离线验收：
+		- `bash ops/check.sh` 退出码为 0；`pnpm -C web build` 产物里 0 个 wasm、0 处 `[api]`。
+		- Python 与 TypeScript 对同一组地图（共享 fixture 加含环图）的 6 个指标逐字段相等。
+		- 变异验证至少覆盖：同仓拒绝、跨仓证据剔除、编造路径剔除、URL 剔除、`Auditor` 超时降级 `partial`、桥接鉴权与限额。
+
+- [ ] **V3-U1** `[UI]` Repo Duel 双画布架构对比界面（PRD V3-01）
+	- 范围：`web/src/components/` 下的 Repo Duel 界面、`App.tsx` 的 `/duel` 路由与主站导航入口，只消费 `web/src/lib/duel.ts`、`route.ts`、`api.ts`，不改受保护逻辑层。
+	- 内容：主站导航 **Repo Duel** 入口；输入两个仓库或选 `DUEL_PRESETS`；两画布并排（复用 `buildGraph`）；两个代码计算维度（模块复杂度：节点数、连线数；依赖耦合度：连线数除以节点数、最大入度、最大出度、环的个数）；`Auditor` 对比结论，两边证据经 `links.ts` 渲染成锁定 commit 的链接；**交换左右** 按钮调用 `swap()` 后用 `duelHref` 同步 URL；`verdictError` 时显示降级提示和重试；四语文案、双主题、1440 与 375 自查。
+
+- [ ] **V3-02** `[Sin]` Shelled AI 融合（PRD V3-02）：Sin 晚间在 Shelled 侧连接 `sin6626/RepoCrew`，至少一个 Repo Duel 版本通过 Shelled 交付，并提交 3 行私密反馈。
+
 ### v4：按反馈精修（截止 12/19 23:59）
 
 - PRD V45-01 反馈驱动，`SHIP-LOG.md` 每项改动注明反馈来源。

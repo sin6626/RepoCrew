@@ -25,6 +25,7 @@ class Recorder:
 	def __init__(self):
 		self.clients: list[str] = []
 		self.questions: list = []
+		self.duels: list = []
 
 	async def request_run(self, request, client):
 		self.clients.append(client)
@@ -33,6 +34,10 @@ class Recorder:
 	async def request_ask(self, request, client):
 		self.questions.append((request, client))
 		return JobResponse(runId="run_asked")
+
+	async def request_duel(self, request, client):
+		self.duels.append((request, client))
+		return JobResponse(runId="run_duel")
 
 	def events(self, run_id, after):
 		return None
@@ -228,6 +233,39 @@ async def test_ask_route_answers_through_the_real_service(service, flask_snapsho
 		for _ in range(21):
 			limited = await (await client.post("/bridge/ask", json={**ASK, "agent": "scout"}, headers={**AUTH, "X-Client-IP": "203.0.113.5"})).json()
 		assert limited["error"] == "client_rate_limited" and limited["retryAfterSec"] > 0
+	finally:
+		await client.close()
+		await service.drain()
+
+
+DUEL = {"a": "pallets/flask", "b": "honojs/hono", "lang": "ja"}
+
+
+async def test_duel_route_needs_the_secret_bounds_the_body_and_checks_the_pair():
+	recorder = Recorder()
+	client = await client_for(recorder)
+	try:
+		assert (await client.post("/bridge/duel", json=DUEL)).status == 401
+		assert (await client.post("/bridge/duel", json=DUEL, headers={"X-Bridge-Secret": "wrong"})).status == 401
+		big = await client.post("/bridge/duel", data=json.dumps({**DUEL, "a": "x" * MAX_BODY_BYTES}), headers=AUTH)
+		assert big.status == 413
+		for bad in ({**DUEL, "lang": "fr"}, {"a": "pallets/flask", "lang": "en"}, "{not json"):
+			rejected = await client.post("/bridge/duel", **({"data": bad} if isinstance(bad, str) else {"json": bad}), headers=AUTH)
+			assert (rejected.status, (await rejected.json())["error"]) == (400, "invalid_input")
+		assert recorder.duels == []
+		accepted = await client.post("/bridge/duel", json=DUEL, headers={**AUTH, "CF-Connecting-IP": WORKER_IP, "X-Client-IP": "198.51.100.4"})
+		assert (accepted.status, (await accepted.json())["runId"]) == (200, "run_duel")
+		(request, key), = recorder.duels
+		assert key == "198.51.100.4" and (request.a, request.b, request.lang) == ("pallets/flask", "honojs/hono", "ja")
+	finally:
+		await client.close()
+
+
+async def test_duel_route_reaches_the_real_service(service):
+	client = await client_for(service)
+	try:
+		same = await client.post("/bridge/duel", json={"a": "pallets/flask", "b": "https://github.com/Pallets/Flask", "lang": "en"}, headers=AUTH)
+		assert (same.status, (await same.json())["error"]) == (200, "invalid_input")
 	finally:
 		await client.close()
 		await service.drain()

@@ -1,0 +1,636 @@
+{
+	"about": "PRD V3-01 metrics, counted by hand. agents/tests/test_duel.py and web/src/lib/duel.test.ts both check their implementation against these numbers.",
+	"maps": [
+		{
+			"name": "empty map",
+			"nodes": [],
+			"edges": [],
+			"metrics": {
+				"nodeCount": 0,
+				"edgeCount": 0,
+				"couplingRatio": 0.0,
+				"maxInDegree": 0,
+				"maxOutDegree": 0,
+				"cycleCount": 0
+			}
+		},
+		{
+			"name": "self-loop is one edge and one cycle",
+			"nodes": [
+				"a"
+			],
+			"edges": [
+				[
+					"a",
+					"a"
+				]
+			],
+			"metrics": {
+				"nodeCount": 1,
+				"edgeCount": 1,
+				"couplingRatio": 1.0,
+				"maxInDegree": 1,
+				"maxOutDegree": 1,
+				"cycleCount": 1
+			}
+		},
+		{
+			"name": "duplicate and dangling edges do not count",
+			"nodes": [
+				"a",
+				"b"
+			],
+			"edges": [
+				[
+					"a",
+					"b"
+				],
+				[
+					"a",
+					"b"
+				],
+				[
+					"b",
+					"a"
+				],
+				[
+					"b",
+					"ghost"
+				],
+				[
+					"ghost",
+					"a"
+				]
+			],
+			"metrics": {
+				"nodeCount": 2,
+				"edgeCount": 2,
+				"couplingRatio": 1.0,
+				"maxInDegree": 1,
+				"maxOutDegree": 1,
+				"cycleCount": 1
+			}
+		},
+		{
+			"name": "triangle with a chord has two cycles",
+			"nodes": [
+				"a",
+				"b",
+				"c"
+			],
+			"edges": [
+				[
+					"a",
+					"b"
+				],
+				[
+					"b",
+					"c"
+				],
+				[
+					"c",
+					"a"
+				],
+				[
+					"a",
+					"c"
+				]
+			],
+			"metrics": {
+				"nodeCount": 3,
+				"edgeCount": 4,
+				"couplingRatio": 1.33,
+				"maxInDegree": 2,
+				"maxOutDegree": 2,
+				"cycleCount": 2
+			}
+		},
+		{
+			"name": "complete graph of 4 has 20 cycles",
+			"nodes": [
+				"a",
+				"b",
+				"c",
+				"d"
+			],
+			"edges": [
+				[
+					"a",
+					"b"
+				],
+				[
+					"a",
+					"c"
+				],
+				[
+					"a",
+					"d"
+				],
+				[
+					"b",
+					"a"
+				],
+				[
+					"b",
+					"c"
+				],
+				[
+					"b",
+					"d"
+				],
+				[
+					"c",
+					"a"
+				],
+				[
+					"c",
+					"b"
+				],
+				[
+					"c",
+					"d"
+				],
+				[
+					"d",
+					"a"
+				],
+				[
+					"d",
+					"b"
+				],
+				[
+					"d",
+					"c"
+				]
+			],
+			"metrics": {
+				"nodeCount": 4,
+				"edgeCount": 12,
+				"couplingRatio": 3.0,
+				"maxInDegree": 3,
+				"maxOutDegree": 3,
+				"cycleCount": 20
+			}
+		},
+		{
+			"name": "5/8 rounds half up to 0.63",
+			"nodes": [
+				"a",
+				"b",
+				"c",
+				"d",
+				"e",
+				"f",
+				"g",
+				"h"
+			],
+			"edges": [
+				[
+					"a",
+					"b"
+				],
+				[
+					"b",
+					"c"
+				],
+				[
+					"c",
+					"d"
+				],
+				[
+					"d",
+					"e"
+				],
+				[
+					"e",
+					"f"
+				]
+			],
+			"metrics": {
+				"nodeCount": 8,
+				"edgeCount": 5,
+				"couplingRatio": 0.63,
+				"maxInDegree": 1,
+				"maxOutDegree": 1,
+				"cycleCount": 0
+			}
+		},
+		{
+			"name": "9/8 rounds half up to 1.13, ring with a chord",
+			"nodes": [
+				"a",
+				"b",
+				"c",
+				"d",
+				"e",
+				"f",
+				"g",
+				"h"
+			],
+			"edges": [
+				[
+					"a",
+					"b"
+				],
+				[
+					"b",
+					"c"
+				],
+				[
+					"c",
+					"d"
+				],
+				[
+					"d",
+					"e"
+				],
+				[
+					"e",
+					"f"
+				],
+				[
+					"f",
+					"g"
+				],
+				[
+					"g",
+					"h"
+				],
+				[
+					"h",
+					"a"
+				],
+				[
+					"a",
+					"c"
+				]
+			],
+			"metrics": {
+				"nodeCount": 8,
+				"edgeCount": 9,
+				"couplingRatio": 1.13,
+				"maxInDegree": 2,
+				"maxOutDegree": 2,
+				"cycleCount": 2
+			}
+		},
+		{
+			"name": "duplicate node ids count once",
+			"nodes": [
+				"a",
+				"a",
+				"b"
+			],
+			"edges": [
+				[
+					"a",
+					"b"
+				]
+			],
+			"metrics": {
+				"nodeCount": 2,
+				"edgeCount": 1,
+				"couplingRatio": 0.5,
+				"maxInDegree": 1,
+				"maxOutDegree": 1,
+				"cycleCount": 0
+			}
+		},
+		{
+			"name": "two 2-cycles and a self-loop",
+			"nodes": [
+				"a",
+				"b",
+				"c",
+				"d"
+			],
+			"edges": [
+				[
+					"a",
+					"b"
+				],
+				[
+					"b",
+					"a"
+				],
+				[
+					"c",
+					"d"
+				],
+				[
+					"d",
+					"c"
+				],
+				[
+					"d",
+					"d"
+				]
+			],
+			"metrics": {
+				"nodeCount": 4,
+				"edgeCount": 5,
+				"couplingRatio": 1.25,
+				"maxInDegree": 2,
+				"maxOutDegree": 2,
+				"cycleCount": 3
+			}
+		},
+		{
+			"name": "complete graph of 8 with self-loops stops counting at 1000",
+			"nodes": [
+				"a",
+				"b",
+				"c",
+				"d",
+				"e",
+				"f",
+				"g",
+				"h"
+			],
+			"edges": [
+				[
+					"a",
+					"a"
+				],
+				[
+					"a",
+					"b"
+				],
+				[
+					"a",
+					"c"
+				],
+				[
+					"a",
+					"d"
+				],
+				[
+					"a",
+					"e"
+				],
+				[
+					"a",
+					"f"
+				],
+				[
+					"a",
+					"g"
+				],
+				[
+					"a",
+					"h"
+				],
+				[
+					"b",
+					"a"
+				],
+				[
+					"b",
+					"b"
+				],
+				[
+					"b",
+					"c"
+				],
+				[
+					"b",
+					"d"
+				],
+				[
+					"b",
+					"e"
+				],
+				[
+					"b",
+					"f"
+				],
+				[
+					"b",
+					"g"
+				],
+				[
+					"b",
+					"h"
+				],
+				[
+					"c",
+					"a"
+				],
+				[
+					"c",
+					"b"
+				],
+				[
+					"c",
+					"c"
+				],
+				[
+					"c",
+					"d"
+				],
+				[
+					"c",
+					"e"
+				],
+				[
+					"c",
+					"f"
+				],
+				[
+					"c",
+					"g"
+				],
+				[
+					"c",
+					"h"
+				],
+				[
+					"d",
+					"a"
+				],
+				[
+					"d",
+					"b"
+				],
+				[
+					"d",
+					"c"
+				],
+				[
+					"d",
+					"d"
+				],
+				[
+					"d",
+					"e"
+				],
+				[
+					"d",
+					"f"
+				],
+				[
+					"d",
+					"g"
+				],
+				[
+					"d",
+					"h"
+				],
+				[
+					"e",
+					"a"
+				],
+				[
+					"e",
+					"b"
+				],
+				[
+					"e",
+					"c"
+				],
+				[
+					"e",
+					"d"
+				],
+				[
+					"e",
+					"e"
+				],
+				[
+					"e",
+					"f"
+				],
+				[
+					"e",
+					"g"
+				],
+				[
+					"e",
+					"h"
+				],
+				[
+					"f",
+					"a"
+				],
+				[
+					"f",
+					"b"
+				],
+				[
+					"f",
+					"c"
+				],
+				[
+					"f",
+					"d"
+				],
+				[
+					"f",
+					"e"
+				],
+				[
+					"f",
+					"f"
+				],
+				[
+					"f",
+					"g"
+				],
+				[
+					"f",
+					"h"
+				],
+				[
+					"g",
+					"a"
+				],
+				[
+					"g",
+					"b"
+				],
+				[
+					"g",
+					"c"
+				],
+				[
+					"g",
+					"d"
+				],
+				[
+					"g",
+					"e"
+				],
+				[
+					"g",
+					"f"
+				],
+				[
+					"g",
+					"g"
+				],
+				[
+					"g",
+					"h"
+				],
+				[
+					"h",
+					"a"
+				],
+				[
+					"h",
+					"b"
+				],
+				[
+					"h",
+					"c"
+				],
+				[
+					"h",
+					"d"
+				],
+				[
+					"h",
+					"e"
+				],
+				[
+					"h",
+					"f"
+				],
+				[
+					"h",
+					"g"
+				],
+				[
+					"h",
+					"h"
+				]
+			],
+			"metrics": {
+				"nodeCount": 8,
+				"edgeCount": 64,
+				"couplingRatio": 8.0,
+				"maxInDegree": 8,
+				"maxOutDegree": 8,
+				"cycleCount": 1000
+			}
+		}
+	],
+	"analyses": {
+		"analysis.flask.en": {
+			"nodeCount": 10,
+			"edgeCount": 24,
+			"couplingRatio": 2.4,
+			"maxInDegree": 4,
+			"maxOutDegree": 9,
+			"cycleCount": 8
+		},
+		"analysis.escape-string-regexp.en": {
+			"nodeCount": 3,
+			"edgeCount": 2,
+			"couplingRatio": 0.67,
+			"maxInDegree": 2,
+			"maxOutDegree": 1,
+			"cycleCount": 0
+		}
+	}
+}

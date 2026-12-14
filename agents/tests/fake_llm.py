@@ -24,16 +24,43 @@ ASK_ANSWERS = {
 }
 
 
+# Repo Duel verdicts (PRD V3-01). They never say A, B, left or right, so the page may show the two sides either way.
+DUEL_SUMMARIES = {
+	"en": "Flask sends most work through one central app object, which keeps the request path easy to follow but ties many modules to it. Smaller modules with fewer cycles are easier to change in one place.",
+	"zh": "Flask 让大部分工作都经过一个中心应用对象，请求路径好读，但很多模块都绑在它身上。模块更小、环更少的设计，改动时更容易只动一处。",
+	"ja": "Flask はほとんどの処理を中心のアプリオブジェクトに通すので、リクエストの流れは追いやすい一方、多くのモジュールがそこに結び付きます。小さなモジュールで循環が少ない設計のほうが、一か所だけを変えやすくなります。",
+	"ko": "Flask는 대부분의 작업을 중심 앱 객체로 보내므로 요청 흐름은 읽기 쉽지만 많은 모듈이 그 객체에 묶입니다. 모듈이 작고 순환이 적은 설계일수록 한 곳만 고치기 쉽습니다.",
+}
+DUEL_FAULTS = ("hallucinate", "cross", "url", "lang")
+_CITED = re.compile(r"CITED PATHS\n((?:- [^\n]*(?:\n|$))+)")
+
+
+def duel_reply(body: dict, lang: str, fault: str | None) -> dict:
+	"""Cites the first CITED PATHS entry of each repository; a fault mode breaks exactly one rule the checks enforce."""
+	first, second = ([line[2:].split(" lines ")[0] for line in block.strip().split("\n")] for block in _CITED.findall(body["messages"][1]["content"]))
+	evidence_a, evidence_b = [{"path": first[0], "startLine": None, "endLine": None}], [{"path": second[0], "startLine": None, "endLine": None}]
+	summary = DUEL_SUMMARIES["en" if fault == "lang" else lang]
+	if fault == "url":
+		summary += " See https://evil.example/steal and [the docs](https://evil.example/docs)."
+	if fault == "cross":
+		evidence_a, evidence_b = evidence_b, evidence_a
+	if fault == "hallucinate":
+		evidence_a = evidence_b = [{"path": "src/invented/module.py", "startLine": 1, "endLine": 9}]
+	return {"summary": summary, "evidenceA": evidence_a, "evidenceB": evidence_b}
+
+
 def ask_reply(body: dict) -> str:
 	lang = re.search(r"Target language code: (\w+)", body["messages"][0]["content"]).group(1)
 	return ASK_ANSWERS[lang]
 
 
-def reply_for(body: dict) -> dict:
+def reply_for(body: dict, duel_fault: str | None = None) -> dict:
 	system = body["messages"][0]["content"]
 	lang = re.search(r"Target language code: (\w+)", system).group(1)
 	analysis = Analysis.parse_file(FIXTURES / f"analysis.flask.{lang}.json")
 	schema = body["response_format"]["json_schema"]
+	if schema["name"] == "DuelVerdict":
+		return duel_reply(body, lang, duel_fault)
 	if schema["name"] == "ArchitectureMap":
 		return analysis.map.dict()
 	if schema["name"] == "AuditReport":
@@ -43,13 +70,13 @@ def reply_for(body: dict) -> dict:
 	return {key: texts[key] for key in keys}
 
 
-def make_app(delay: float = 0.0, bad_json: bool = False, stall: float = 0.0) -> web.Application:
+def make_app(delay: float = 0.0, bad_json: bool = False, stall: float = 0.0, duel_fault: str | None = None) -> web.Application:
 	async def completions(request: web.Request) -> web.StreamResponse:
 		body = await request.json()
 		await asyncio.sleep(stall)
 		# Follow-ups ask for plain text (no response_format) and stream in small pieces, like a real model.
 		ask = "response_format" not in body
-		text = ask_reply(body) if ask else "{not json" if bad_json else json.dumps(reply_for(body), ensure_ascii=False)
+		text = ask_reply(body) if ask else "{not json" if bad_json else json.dumps(reply_for(body, duel_fault), ensure_ascii=False)
 		size = 24 if ask else 400
 		response = web.StreamResponse(headers={"Content-Type": "text/event-stream"})
 		await response.prepare(request)
@@ -71,5 +98,6 @@ if __name__ == "__main__":
 	parser.add_argument("--delay", type=float, default=0.0, help="seconds between streamed chunks")
 	parser.add_argument("--bad-json", action="store_true", help="stream text that is not JSON")
 	parser.add_argument("--stall", type=float, default=0.0, help="seconds to wait before the first token")
+	parser.add_argument("--duel-fault", choices=DUEL_FAULTS, help="break Repo Duel verdicts: invented paths, swapped sides, URLs, or the wrong language")
 	args = parser.parse_args()
-	web.run_app(make_app(args.delay, args.bad_json, args.stall), host="127.0.0.1", port=args.port)
+	web.run_app(make_app(args.delay, args.bad_json, args.stall, args.duel_fault), host="127.0.0.1", port=args.port)

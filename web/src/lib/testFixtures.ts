@@ -14,5 +14,6 @@ const pick = <T>(files: Record<string, T>, name: string): T => {
 
 export const flask = (lang: Lang): Analysis => pick(analyses, `analysis.flask.${lang}`);
 export const flaskPartial = (): Analysis => pick(analyses, "analysis.flask.partial.en");
+export const escapeStringRegexp = (): Analysis => pick(analyses, "analysis.escape-string-regexp.en");
 export const eventFixture = (name: "cold-start.en" | "localize.zh" | "partial.en"): StageEvent[] => pick(events, name);
 export const errorFixtureCodes = (): string[] => Object.keys(errors).map((path) => path.split("/").pop()!.replace(/\.json$/, "")).sort();

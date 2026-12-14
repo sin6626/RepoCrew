@@ -43,6 +43,21 @@ export default function App() {
 				>
 					<TourView key={`${tour.owner}/${tour.repo}`} owner={tour.owner} repo={tour.repo} run={run} lang={lang} treeRef={treeRef} />
 				</Suspense>
+			) : route.name === "duel" ? (
+				// PRD V3-01: V3-U1 draws Repo Duel here from useRepoDuel (web/src/lib/duel.ts); until then only the route exists.
+				<main className="paper-grid min-h-[calc(100dvh-48px)] px-4 pt-24 sm:px-6">
+					<h1 className="text-20 font-semibold text-ink-1">Repo Duel</h1>
+					{route.pair && (
+						<ul className="mt-2 font-mono text-14 text-ink-3">
+							<li>
+								{route.pair.a.owner}/{route.pair.a.repo}
+							</li>
+							<li>
+								{route.pair.b.owner}/{route.pair.b.repo}
+							</li>
+						</ul>
+					)}
+				</main>
 			) : route.name === "home" ? (
 				<Home
 					lang={lang}

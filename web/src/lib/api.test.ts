@@ -72,6 +72,18 @@ describe("dev logging (PRD 8.8)", () => {
 		expect(await createApi({ fetch: respond(502, "<html>"), dev: false }).postAsk(question)).toEqual({ error: "backend_unavailable" });
 	});
 
+	it("posts duels to /api/duel and logs them like every other call", async () => {
+		const log = vi.fn<(entry: ApiLogEntry) => void>();
+		const pair = { a: "pallets/flask", b: "honojs/hono", lang: "ja" as const };
+		const accepted = respond(200, { runId: "run_duel", error: null, retryAfterSec: null });
+		expect(await createApi({ fetch: accepted, dev: true, log }).postDuel(pair)).toMatchObject({ runId: "run_duel" });
+		const init = accepted.mock.calls[0][1]!;
+		expect([accepted.mock.calls[0][0], init.method, JSON.parse(String(init.body))]).toEqual(["/api/duel", "POST", pair]);
+		expect(log).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 200, method: "POST", url: "/api/duel", params: pair, headers: { Accept: "application/json", "Content-Type": "application/json" } }));
+		expect(await createApi({ fetch: respond(200, { runId: null, error: "invalid_input", retryAfterSec: null }), dev: false }).postDuel(pair)).toMatchObject({ error: "invalid_input" });
+		expect(await createApi({ fetch: respond(502, "<html>"), dev: false }).postDuel(pair)).toEqual({ error: "backend_unavailable" });
+	});
+
 	it("stays silent in production builds", async () => {
 		vi.stubEnv("DEV", false);
 		const log = vi.fn();
@@ -79,6 +91,7 @@ describe("dev logging (PRD 8.8)", () => {
 		await quiet.postRun({ repo: "pallets/flask", lang: "en" });
 		await quiet.getAnalysis("pallets", "flask", "en");
 		await createApi({ fetch: respond(200, { runId: "run_ask" }), log }).postAsk({ repo: "pallets/flask", sha: "a".repeat(40), lang: "en", agent: "architect", question: "Why?", history: [] });
+		await createApi({ fetch: respond(200, { runId: "run_duel" }), log }).postDuel({ a: "pallets/flask", b: "honojs/hono", lang: "en" });
 		expect(log).not.toHaveBeenCalled();
 	});
 });

@@ -185,12 +185,16 @@ def backfill_node_ids(audit: AuditReport, map_: ArchitectureMap) -> AuditReport:
 	return audit.copy(update={"findings": findings})
 
 
-def cited_paths(map_: ArchitectureMap, audit: AuditReport | None) -> set[str]:
+def cited_refs(map_: ArchitectureMap, audit: AuditReport | None) -> list[FileRef]:
 	refs = [ref for node in map_.nodes for ref in node.files]
 	refs += [ref for edge in map_.edges for ref in edge.evidence]
 	if audit:
 		refs += [ref for finding in audit.findings for ref in finding.evidence]
-	return {ref.path for ref in refs}
+	return refs
+
+
+def cited_paths(map_: ArchitectureMap, audit: AuditReport | None) -> set[str]:
+	return {ref.path for ref in cited_refs(map_, audit)}
 
 
 def _matching_nodes(evidence: list[str], node_files: dict[str, list[str]]) -> list[str]:

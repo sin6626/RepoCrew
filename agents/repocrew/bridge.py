@@ -7,7 +7,7 @@ from aiohttp import web
 from pydantic.v1 import ValidationError
 from uagents.utils import get_logger
 
-from repocrew.models import AskApiRequest, Contract, EventsResponse, JobResponse, RunRequest, RunResponse
+from repocrew.models import AskApiRequest, Contract, DuelApiRequest, EventsResponse, JobResponse, RunRequest, RunResponse
 
 MAX_BODY_BYTES = 256 * 1024
 HOST = "127.0.0.1"
@@ -20,6 +20,8 @@ class RunService(Protocol):
 	def events(self, run_id: str, after: int) -> EventsResponse | None: ...
 
 	async def request_ask(self, request: AskApiRequest, client: str) -> JobResponse: ...
+
+	async def request_duel(self, request: DuelApiRequest, client: str) -> JobResponse: ...
 
 
 def bridge_secret() -> str:
@@ -64,6 +66,14 @@ def make_app(service: RunService, secret: str) -> web.Application:
 			return reply(JobResponse(error="invalid_input"), status=400)
 		return reply(await service.request_ask(question, client_key(request)))
 
+	async def duel(request: web.Request) -> web.Response:
+		"""PRD V3-01: returns `{ runId }` at once; progress and the result come through the run's events."""
+		try:
+			pair = DuelApiRequest.parse_raw(await request.read())
+		except ValidationError:
+			return reply(JobResponse(error="invalid_input"), status=400)
+		return reply(await service.request_duel(pair, client_key(request)))
+
 	async def events(request: web.Request) -> web.Response:
 		try:
 			after = int(request.query.get("after", "-1"))
@@ -73,7 +83,7 @@ def make_app(service: RunService, secret: str) -> web.Application:
 		return web.json_response({"error": "not_found"}, status=404) if page is None else reply(page)
 
 	app = web.Application(client_max_size=MAX_BODY_BYTES, middlewares=[authenticate])
-	app.add_routes([web.post("/bridge/runs", runs), web.post("/bridge/ask", ask), web.get("/bridge/runs/{runId}/events", events)])
+	app.add_routes([web.post("/bridge/runs", runs), web.post("/bridge/ask", ask), web.post("/bridge/duel", duel), web.get("/bridge/runs/{runId}/events", events)])
 	return app
 
 

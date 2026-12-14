@@ -216,6 +216,47 @@ export interface AskAnswer {
 }
 /**
  * This interface was referenced by `RepoCrewContract`'s JSON-Schema
+ * via the `definition` "DuelVerdict".
+ */
+export interface DuelVerdict {
+	summary: string;
+	evidenceA: FileRef[];
+	evidenceB: FileRef[];
+}
+/**
+ * PRD V3-01, computed from one ArchitectureMap by code only (agents/repocrew/duel.py and web/src/lib/duel.ts).
+ *
+ * This interface was referenced by `RepoCrewContract`'s JSON-Schema
+ * via the `definition` "DuelMetrics".
+ */
+export interface DuelMetrics {
+	nodeCount: number;
+	edgeCount: number;
+	couplingRatio: number;
+	maxInDegree: number;
+	maxOutDegree: number;
+	cycleCount: number;
+}
+/**
+ * A Repo Duel (PRD V3-01), on the duel run's terminal `run` `done` event. `partial` means no verdict.
+ *
+ * This interface was referenced by `RepoCrewContract`'s JSON-Schema
+ * via the `definition` "DuelResult".
+ */
+export interface DuelResult {
+	runId: string;
+	status: "done" | "partial";
+	lang: "zh" | "en" | "ja" | "ko";
+	repoA: Analysis;
+	repoB: Analysis;
+	metricsA: DuelMetrics;
+	metricsB: DuelMetrics;
+	verdict?: DuelVerdict | null;
+	stage?: StageRecord | null;
+	createdAt: string;
+}
+/**
+ * This interface was referenced by `RepoCrewContract`'s JSON-Schema
  * via the `definition` "StageEvent".
  */
 export interface StageEvent {
@@ -246,6 +287,7 @@ export interface StageEvent {
 	runStatus?: ("done" | "partial" | "failed") | null;
 	analysis?: Analysis | null;
 	answer?: AskAnswer | null;
+	duel?: DuelResult | null;
 }
 /**
  * This interface was referenced by `RepoCrewContract`'s JSON-Schema
@@ -443,23 +485,14 @@ export interface AskChunk {
 }
 /**
  * This interface was referenced by `RepoCrewContract`'s JSON-Schema
- * via the `definition` "DuelVerdict".
- */
-export interface DuelVerdict {
-	summary: string;
-	evidenceA: FileRef[];
-	evidenceB: FileRef[];
-}
-/**
- * This interface was referenced by `RepoCrewContract`'s JSON-Schema
  * via the `definition` "DuelRequest".
  */
 export interface DuelRequest {
 	runId: string;
 	mapA: ArchitectureMap;
-	auditA: AuditReport;
+	auditA?: AuditReport | null;
 	mapB: ArchitectureMap;
-	auditB: AuditReport;
+	auditB?: AuditReport | null;
 	lang: "zh" | "en" | "ja" | "ko";
 }
 /**

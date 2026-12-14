@@ -7,6 +7,7 @@ import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from functools import partial
 from pathlib import Path
 from uuid import uuid4
 
@@ -17,6 +18,7 @@ from repocrew.bridge import Bridge, bridge_secret
 from repocrew.cache import Cache, kv_from_env, repo_key
 from repocrew.chat import Chat, telemetry_from_env
 from repocrew.config import AGENTS_DIR, AgentName, Settings, load_settings, use_certifi_ca_bundle
+from repocrew.duel import Side, compute_metrics, validate_verdict
 from repocrew.github import DEFAULT_RETRY_AFTER_SEC, GitHub, GithubError, Usage, parse_repo
 from repocrew.limits import Limits
 from repocrew.lang import NATIVE_NAMES, stage_line
@@ -29,6 +31,11 @@ from repocrew.models import (
 	AuditReport,
 	AuditRequest,
 	AuditResponse,
+	DuelApiRequest,
+	DuelRequest,
+	DuelResponse,
+	DuelResult,
+	DuelVerdict,
 	ErrorCode,
 	EventsResponse,
 	Excerpt,
@@ -55,6 +62,11 @@ STAGE_TIMEOUT_SEC: dict[StageName, float] = {"scout": 10.0, "architect": 12.0, "
 EVENT_RETENTION_SEC = 600.0
 AGENT_TITLES = {"scout": "Scout", "architect": "Architect", "auditor": "Auditor"}
 COLD_START_LLM_CALLS = 2
+DUEL_TIMEOUT_SEC = 10.0
+# A side that needs a cold start waits for Scout, Architect and Auditor; this only stops a duel that would never end.
+DUEL_SIDE_TIMEOUT_SEC = 120.0
+DUEL_FOLLOW_SEC = 0.2
+DUEL_LLM_CALLS = 1
 SHA = re.compile(r"[0-9a-f]{40}")
 
 Request = Callable[[StageName, Model, type[Model]], Awaitable[Model]]
@@ -349,12 +361,17 @@ class Service:
 		self.flights: dict[tuple[str, str, Lang], Flight] = {}
 		self.forced: set[asyncio.Task] = set()
 		self.asks = AskService(cache, registry, limits, orchestrator.request)
+		self.duels = DuelService(self)
 
 	async def drain(self) -> None:
+		await asyncio.gather(*self.duels.tasks)
 		await asyncio.gather(*(flight.task for flight in list(self.flights.values())), *self.forced, *self.asks.tasks)
 
 	async def request_ask(self, request: AskApiRequest, client: str) -> JobResponse:
 		return await self.asks.ask(request, client)
+
+	async def request_duel(self, request: DuelApiRequest, client: str) -> JobResponse:
+		return await self.duels.duel(request, client)
 
 	def events(self, run_id: str, after: int) -> EventsResponse | None:
 		log = self.registry.get(run_id)
@@ -488,6 +505,156 @@ class Service:
 		if analysis:
 			await self.cache.put_analysis(analysis, fills_audit=True)
 		return analysis
+
+
+class SideFailed(Exception):
+	def __init__(self, code: ErrorCode):
+		super().__init__(code)
+		self.code = code
+
+
+class DuelService:
+	"""`POST /bridge/duel` (PRD V3-01). Each repository goes through `request_run`, so the same caches, single-flight
+	runs, `localize` and cold-start limits apply as for one analysis. Then one `DuelRequest` goes to Auditor and its
+	verdict is checked again here. Without a verdict the duel still ends `partial`, with both analyses and the metrics."""
+
+	def __init__(self, service: Service, timeout: float = DUEL_TIMEOUT_SEC, side_timeout: float = DUEL_SIDE_TIMEOUT_SEC):
+		self.service = service
+		self.timeout = timeout
+		self.side_timeout = side_timeout
+		self.tasks: set[asyncio.Task] = set()
+		self.flights: dict[tuple[str, str, Lang], str] = {}
+
+	async def duel(self, request: DuelApiRequest, client: str) -> JobResponse:
+		first, second = parse_repo(request.a), parse_repo(request.b)
+		if first is None or second is None or repo_key(first) == repo_key(second):
+			return JobResponse(error="invalid_input")
+		key = (repo_key(first), repo_key(second), request.lang)
+		if run_id := self.flights.get(key):
+			return JobResponse(runId=run_id)
+		repos = (first, second)
+		sides = await asyncio.gather(*(self.service.request_run(RunRequest(repo=f"{repo.owner}/{repo.name}", lang=request.lang), client) for repo in repos))
+		if refused := next((side for side in sides if side.analysis is None and side.runId is None), None):
+			return JobResponse(error=refused.error or "backend_unavailable", retryAfterSec=refused.retryAfterSec)
+		if run_id := self.flights.get(key):
+			return JobResponse(runId=run_id)
+		log = self.service.registry.create()
+		self.flights[key] = log.run_id
+		task = asyncio.get_running_loop().create_task(self._run(log, key, repos, sides, request.lang, client))
+		self.tasks.add(task)
+		task.add_done_callback(self.tasks.discard)
+		return JobResponse(runId=log.run_id)
+
+	async def _run(self, log: RunLog, key: tuple[str, str, Lang], repos: tuple[RepoRef, RepoRef], sides: list[RunResponse], lang: Lang, client: str) -> None:
+		try:
+			log.emit("run", "started")
+			first, second = await self._both_sides(log, repos, sides, lang)
+			verdict, record = await self._verdict(log, first, second, lang, client)
+			result = DuelResult(
+				runId=log.run_id,
+				status="done" if verdict else "partial",
+				lang=lang,
+				repoA=first,
+				repoB=second,
+				metricsA=compute_metrics(first.map),
+				metricsB=compute_metrics(second.map),
+				verdict=verdict,
+				stage=record,
+				createdAt=now_iso(),
+			)
+			log.emit("run", "done", runStatus=result.status, duel=result)
+		except SideFailed as failure:
+			log.emit("run", "failed", runStatus="failed", error=failure.code)
+		except Exception:
+			LOGGER.exception("duel %s crashed", log.run_id)
+			if not log.done:
+				log.emit("run", "failed", runStatus="failed", error="agent_timeout")
+		finally:
+			self.flights.pop(key, None)
+
+	async def _both_sides(self, log: RunLog, repos: tuple[RepoRef, RepoRef], sides: list[RunResponse], lang: Lang) -> list[Analysis]:
+		"""Both analyses, or the first side's failure at once: the other side's run goes on and fills the cache anyway."""
+		tasks = [asyncio.create_task(self._side(log, repo, side, lang)) for repo, side in zip(repos, sides)]
+		done, pending = await asyncio.wait(tasks, timeout=self.side_timeout, return_when=asyncio.FIRST_EXCEPTION)
+		failure = next((task.exception() for task in tasks if task in done and task.exception()), None)
+		for task in pending:
+			task.cancel()
+		if failure:
+			raise failure
+		if pending:
+			raise SideFailed("agent_timeout")
+		return [task.result() for task in tasks]
+
+	async def _side(self, log: RunLog, repo: RepoRef, response: RunResponse, lang: Lang) -> Analysis:
+		if response.analysis:
+			analysis = response.analysis
+			nodes, edges = len(analysis.map.nodes), len(analysis.map.edges)
+			log.emit("scout", "skipped", line=stage_line("duel_side_cached", lang, repo=analysis.repo.fullName, nodes=nodes, edges=edges))
+			return analysis
+		side = self.service.registry.get(response.runId)
+		if side is None:
+			raise SideFailed("agent_timeout")
+		name, seen = f"{repo.owner}/{repo.name}", -1
+		while True:
+			finished = await side.wait(DUEL_FOLLOW_SEC)
+			for event in side.after(seen):
+				seen = event.seq
+				if event.stage != "run":
+					# Each repository's agents speak in the duel's log too, named, without their payloads.
+					log.emit(event.stage, event.status, line=f"`{name}` · {event.line}" if event.line else None, model=event.model, error=event.error)
+			if finished:
+				break
+		last = side.events[-1]
+		if last.status == "done" and last.analysis:
+			return last.analysis
+		raise SideFailed(last.error or "agent_timeout")
+
+	async def _verdict(self, log: RunLog, first: Analysis, second: Analysis, lang: Lang, client: str) -> tuple[DuelVerdict | None, StageRecord]:
+		names = {"a": first.repo.fullName, "b": second.repo.fullName}
+		if cached := self.service.cache.get_duel(first.repo, second.repo, lang):
+			verdict, record = cached
+			log.emit("auditor", "skipped", line=_duel_line(verdict, names, lang), model=record.model)
+			return verdict, record
+		record = partial(StageRecord, stage="auditor", agentAddress=log.addresses["auditor"], startedAt=now_iso())
+		limits = self.service.limits
+		if limits.admit_duel(client, DUEL_LLM_CALLS):
+			log.emit("auditor", "failed", line=stage_line("failed", lang, agent="Auditor", error="client_rate_limited"), error="client_rate_limited")
+			return None, record(status="failed", durationMs=0, error="client_rate_limited")
+		began = time.monotonic()
+		log.emit("auditor", "started", line=stage_line("duel_started", lang, **names))
+		message = DuelRequest(runId=log.run_id, mapA=first.map, auditA=first.audit, mapB=second.map, auditB=second.audit, lang=lang)
+		try:
+			response = await asyncio.wait_for(self.service.orchestrator.request("auditor", message, DuelResponse), self.timeout)
+		except TimeoutError:
+			response = None
+		finally:
+			limits.release_duel()
+		duration = int((time.monotonic() - began) * 1000)
+		model, provider = (response.model, response.provider) if response else (None, None)
+		code: ErrorCode | None = None
+		if response is None:
+			code = "agent_timeout"
+		elif response.error or response.verdict is None:
+			code = response.error or "llm_invalid_output"
+		else:
+			# Auditor checked its verdict; the Coordinator checks it again, against each analysis and its excerpts.
+			try:
+				verdict = validate_verdict(response.verdict, Side(first.map, first.audit, first.excerpts), Side(second.map, second.audit, second.excerpts), lang)
+			except InvalidOutput:
+				code = "llm_invalid_output"
+		if code:
+			status = "timeout" if response is None else "failed"
+			line = stage_line("timeout", lang, agent="Auditor", seconds=f"{self.timeout:g}") if response is None else stage_line("failed", lang, agent="Auditor", error=code)
+			log.emit("auditor", status, line=line, error=code, model=model)
+			return None, record(status=status, durationMs=duration, model=model, provider=provider, error=code)
+		done = record(status="done", durationMs=duration, model=model, provider=provider)
+		log.emit("auditor", "done", line=_duel_line(verdict, names, lang), model=model)
+		self.service.cache.put_duel(first.repo, second.repo, lang, verdict, done)
+		return verdict, done
+
+
+def _duel_line(verdict: DuelVerdict, names: dict[str, str], lang: Lang) -> str:
+	return stage_line("duel_done", lang, summary=verdict.summary, evidence_a=len(verdict.evidenceA), evidence_b=len(verdict.evidenceB), **names)
 
 
 def _record(log: RunLog, outcome: StageOutcome, status: str, **fields) -> StageRecord:

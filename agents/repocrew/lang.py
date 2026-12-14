@@ -147,6 +147,24 @@ _STAGE_LINES: dict[str, dict[Lang, str]] = {
 		"ja": "{agent} があなたの質問を調べています。",
 		"ko": "{agent}가 질문을 살펴보고 있습니다.",
 	},
+	"duel_side_cached": {
+		"en": "`{repo}`: map ready from the cache, {nodes} modules, {edges} data flows.",
+		"zh": "`{repo}`：缓存里已有系统图，{nodes} 个模块，{edges} 条数据流。",
+		"ja": "`{repo}`：キャッシュ済みのシステムマップ、モジュール {nodes} 個、データフロー {edges} 本。",
+		"ko": "`{repo}`: 캐시된 시스템 맵, 모듈 {nodes}개, 데이터 흐름 {edges}개.",
+	},
+	"duel_started": {
+		"en": "Comparing the architecture of `{a}` and `{b}`.",
+		"zh": "正在对比 `{a}` 和 `{b}` 的架构。",
+		"ja": "`{a}` と `{b}` のアーキテクチャを比較しています。",
+		"ko": "`{a}`, `{b}` 두 저장소의 아키텍처를 비교하는 중입니다.",
+	},
+	"duel_done": {
+		"en": "{summary} Evidence: {evidence_a} files in `{a}`, {evidence_b} in `{b}`.",
+		"zh": "{summary} 证据：`{a}` {evidence_a} 个文件，`{b}` {evidence_b} 个文件。",
+		"ja": "{summary} 根拠：`{a}` のファイル {evidence_a} 件、`{b}` のファイル {evidence_b} 件。",
+		"ko": "{summary} 근거: `{a}` 파일 {evidence_a}개, `{b}` 파일 {evidence_b}개.",
+	},
 	"timeout": {
 		"en": "{agent} did not answer within {seconds} seconds.",
 		"zh": "{agent} 在 {seconds} 秒内没有回应。",

@@ -730,6 +730,136 @@
 				"citations"
 			]
 		},
+		"DuelVerdict": {
+			"title": "DuelVerdict",
+			"type": "object",
+			"properties": {
+				"summary": {
+					"type": "string"
+				},
+				"evidenceA": {
+					"type": "array",
+					"items": {
+						"$ref": "#/definitions/FileRef"
+					}
+				},
+				"evidenceB": {
+					"type": "array",
+					"items": {
+						"$ref": "#/definitions/FileRef"
+					}
+				}
+			},
+			"required": [
+				"summary",
+				"evidenceA",
+				"evidenceB"
+			]
+		},
+		"DuelMetrics": {
+			"title": "DuelMetrics",
+			"description": "PRD V3-01, computed from one ArchitectureMap by code only (agents/repocrew/duel.py and web/src/lib/duel.ts).",
+			"type": "object",
+			"properties": {
+				"nodeCount": {
+					"type": "integer"
+				},
+				"edgeCount": {
+					"type": "integer"
+				},
+				"couplingRatio": {
+					"type": "number"
+				},
+				"maxInDegree": {
+					"type": "integer"
+				},
+				"maxOutDegree": {
+					"type": "integer"
+				},
+				"cycleCount": {
+					"type": "integer"
+				}
+			},
+			"required": [
+				"nodeCount",
+				"edgeCount",
+				"couplingRatio",
+				"maxInDegree",
+				"maxOutDegree",
+				"cycleCount"
+			]
+		},
+		"DuelResult": {
+			"title": "DuelResult",
+			"description": "A Repo Duel (PRD V3-01), on the duel run's terminal `run` `done` event. `partial` means no verdict.",
+			"type": "object",
+			"properties": {
+				"runId": {
+					"type": "string"
+				},
+				"status": {
+					"enum": [
+						"done",
+						"partial"
+					],
+					"type": "string"
+				},
+				"lang": {
+					"enum": [
+						"zh",
+						"en",
+						"ja",
+						"ko"
+					],
+					"type": "string"
+				},
+				"repoA": {
+					"$ref": "#/definitions/Analysis"
+				},
+				"repoB": {
+					"$ref": "#/definitions/Analysis"
+				},
+				"metricsA": {
+					"$ref": "#/definitions/DuelMetrics"
+				},
+				"metricsB": {
+					"$ref": "#/definitions/DuelMetrics"
+				},
+				"verdict": {
+					"anyOf": [
+						{
+							"$ref": "#/definitions/DuelVerdict"
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
+				"stage": {
+					"anyOf": [
+						{
+							"$ref": "#/definitions/StageRecord"
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
+				"createdAt": {
+					"type": "string"
+				}
+			},
+			"required": [
+				"runId",
+				"status",
+				"lang",
+				"repoA",
+				"repoB",
+				"metricsA",
+				"metricsB",
+				"createdAt"
+			]
+		},
 		"StageEvent": {
 			"title": "StageEvent",
 			"type": "object",
@@ -863,6 +993,16 @@
 					"anyOf": [
 						{
 							"$ref": "#/definitions/AskAnswer"
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
+				"duel": {
+					"anyOf": [
+						{
+							"$ref": "#/definitions/DuelResult"
 						},
 						{
 							"type": "null"
@@ -1399,32 +1539,6 @@
 				"done"
 			]
 		},
-		"DuelVerdict": {
-			"title": "DuelVerdict",
-			"type": "object",
-			"properties": {
-				"summary": {
-					"type": "string"
-				},
-				"evidenceA": {
-					"type": "array",
-					"items": {
-						"$ref": "#/definitions/FileRef"
-					}
-				},
-				"evidenceB": {
-					"type": "array",
-					"items": {
-						"$ref": "#/definitions/FileRef"
-					}
-				}
-			},
-			"required": [
-				"summary",
-				"evidenceA",
-				"evidenceB"
-			]
-		},
 		"DuelRequest": {
 			"title": "DuelRequest",
 			"type": "object",
@@ -1436,13 +1550,27 @@
 					"$ref": "#/definitions/ArchitectureMap"
 				},
 				"auditA": {
-					"$ref": "#/definitions/AuditReport"
+					"anyOf": [
+						{
+							"$ref": "#/definitions/AuditReport"
+						},
+						{
+							"type": "null"
+						}
+					]
 				},
 				"mapB": {
 					"$ref": "#/definitions/ArchitectureMap"
 				},
 				"auditB": {
-					"$ref": "#/definitions/AuditReport"
+					"anyOf": [
+						{
+							"$ref": "#/definitions/AuditReport"
+						},
+						{
+							"type": "null"
+						}
+					]
 				},
 				"lang": {
 					"enum": [
@@ -1457,9 +1585,7 @@
 			"required": [
 				"runId",
 				"mapA",
-				"auditA",
 				"mapB",
-				"auditB",
 				"lang"
 			]
 		},

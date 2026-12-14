@@ -10,7 +10,7 @@ from uuid import uuid4
 import httpx
 
 from repocrew.config import Profile
-from repocrew.models import Analysis, Lang, RepoRef, RepoSnapshot
+from repocrew.models import Analysis, DuelVerdict, Lang, RepoMeta, RepoRef, RepoSnapshot, StageRecord
 
 HEAD_TTL_SEC = 600
 LANGS: tuple[Lang, ...] = ("en", "zh", "ja", "ko")
@@ -26,6 +26,11 @@ def repo_key(repo: RepoRef) -> str:
 
 def analysis_key(repo: RepoRef, sha: str, lang: Lang) -> str:
 	return f"analysis:{repo_key(repo)}@{sha}:{lang}"
+
+
+def duel_key(a: RepoMeta, b: RepoMeta, lang: Lang) -> str:
+	"""Ordered: B against A is its own entry, so a verdict always reads in the order the duel was asked."""
+	return f"duel:{repo_key(a)}@{a.commitSha}:vs:{repo_key(b)}@{b.commitSha}:{lang}"
 
 
 def encode(value) -> str:
@@ -136,3 +141,13 @@ class Cache:
 		if self.kv and await self.kv.put(key, encode(value)):
 			await self.kv.put(latest, key)
 		return True
+
+	def get_duel(self, a: RepoMeta, b: RepoMeta, lang: Lang) -> tuple[DuelVerdict, StageRecord] | None:
+		data = self._read(duel_key(a, b, lang))
+		return (DuelVerdict.parse_obj(data["verdict"]), StageRecord.parse_obj(data["stage"])) if data is not None else None
+
+	def put_duel(self, a: RepoMeta, b: RepoMeta, lang: Lang, verdict: DuelVerdict, stage: StageRecord) -> None:
+		"""Local cache only: KV holds analyses and pointers alone (PRD 5.8). The first verdict for a commit pair stays."""
+		key = duel_key(a, b, lang)
+		if not self.path(key).is_file():
+			self._write(key, {"verdict": json.loads(verdict.json()), "stage": json.loads(stage.json())})

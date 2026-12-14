@@ -8,7 +8,8 @@ from repocrew.cache import Cache
 from repocrew.coordinator import Orchestrator, RunRegistry, Service
 from repocrew.github import GitHub
 from repocrew.limits import Limits
-from repocrew.models import Analysis, ArchitectResponse, AuditResponse, LocalizeResponse, RepoSnapshot, ScoutResponse
+from fake_llm import DUEL_SUMMARIES
+from repocrew.models import Analysis, ArchitectResponse, AuditResponse, DuelResponse, DuelVerdict, LocalizeResponse, RepoSnapshot, ScoutResponse
 from repocrew.validate import localized_texts
 
 FIXTURES = Path(__file__).resolve().parents[2] / "shared" / "fixtures"
@@ -53,6 +54,9 @@ class Specialists:
 		self.hang: set[str] = set()
 		self.explode = False
 		self.slow: dict[str, float] = {}
+		# Repo Duel: replaces Auditor's default verdict (the first file of each map); may hang or answer anything.
+		self.duel = None
+		self.scout_errors: dict[str, str] = {}
 
 	async def __call__(self, stage, message, response_type):
 		self.calls[stage] = self.calls.get(stage, 0) + 1
@@ -63,6 +67,13 @@ class Specialists:
 		if stage in self.hang:
 			await asyncio.Event().wait()
 		await asyncio.sleep(self.slow.get(stage, 0.01))
+		if response_type is DuelResponse:
+			if self.duel is not None:
+				return await self.duel(message)
+			verdict = DuelVerdict(summary=DUEL_SUMMARIES[message.lang], evidenceA=[message.mapA.nodes[0].files[0]], evidenceB=[message.mapB.nodes[0].files[0]])
+			return DuelResponse(runId=message.runId, verdict=verdict, model="asi1-mini", provider="asi-one")
+		if response_type is ScoutResponse and message.repo.name in self.scout_errors:
+			return ScoutResponse(runId=message.runId, error=self.scout_errors[message.repo.name], lines=[])
 		if response_type is ScoutResponse:
 			repo = self.snapshot.repo.copy(update={"owner": message.repo.owner, "name": message.repo.name, "fullName": f"{message.repo.owner}/{message.repo.name}", "commitSha": message.sha})
 			return ScoutResponse(runId=message.runId, snapshot=self.snapshot.copy(update={"repo": repo}), lines=["read"])

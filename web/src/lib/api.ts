@@ -1,4 +1,4 @@
-import type { Analysis, AskApiRequest, EventsResponse, JobResponse, RunRequest, RunResponse } from "./contract.gen";
+import type { Analysis, AskApiRequest, DuelApiRequest, EventsResponse, JobResponse, RunRequest, RunResponse } from "./contract.gen";
 import type { ErrorCode } from "./errors";
 import type { Lang } from "./i18n";
 
@@ -71,6 +71,13 @@ export function createApi(options: ApiOptions = {}) {
 		/** PRD V2-01: `{ runId }` at once; the answer then streams through `getEvents` as `message` chunks. */
 		async postAsk(request: AskApiRequest, signal?: AbortSignal): Promise<JobResponse> {
 			const { body } = await call("POST", "/api/ask", { ...request }, signal);
+			const keys = ["runId", "error"];
+			return typeof body === "object" && body !== null && keys.some((key) => (body as Record<string, unknown>)[key]) ? (body as JobResponse) : UNAVAILABLE;
+		},
+
+		/** PRD V3-01: `{ runId }` at once; both sides' progress and the `DuelResult` then come through `getEvents`. */
+		async postDuel(request: DuelApiRequest, signal?: AbortSignal): Promise<JobResponse> {
+			const { body } = await call("POST", "/api/duel", { ...request }, signal);
 			const keys = ["runId", "error"];
 			return typeof body === "object" && body !== null && keys.some((key) => (body as Record<string, unknown>)[key]) ? (body as JobResponse) : UNAVAILABLE;
 		},

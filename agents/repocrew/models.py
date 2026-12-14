@@ -205,6 +205,45 @@ class AskAnswer(Contract):
 	provider: Provider | None = None
 
 
+class DuelVerdict(Contract):
+	summary: str
+	evidenceA: list[FileRef]
+	evidenceB: list[FileRef]
+
+
+class DuelMetrics(Contract):
+	"""PRD V3-01, computed from one ArchitectureMap by code only (agents/repocrew/duel.py and web/src/lib/duel.ts)."""
+
+	nodeCount: int
+	edgeCount: int
+	couplingRatio: float
+	maxInDegree: int
+	maxOutDegree: int
+	cycleCount: int
+
+
+class DuelResult(Contract):
+	"""A Repo Duel (PRD V3-01), on the duel run's terminal `run` `done` event. `partial` means no verdict."""
+
+	runId: str
+	status: Literal["done", "partial"]
+	lang: Lang
+	repoA: Analysis
+	repoB: Analysis
+	metricsA: DuelMetrics
+	metricsB: DuelMetrics
+	verdict: DuelVerdict | None = None
+	# Auditor's comparison call: model, provider, duration, and the error when the verdict is missing.
+	stage: StageRecord | None = None
+	createdAt: str
+
+	@root_validator(skip_on_failure=True)
+	def _partial_means_no_verdict(cls, values):
+		if (values["status"] == "partial") != (values["verdict"] is None):
+			raise ValueError("status is partial exactly when verdict is null")
+		return values
+
+
 class StageEvent(Contract):
 	runId: str
 	seq: int
@@ -219,6 +258,7 @@ class StageEvent(Contract):
 	runStatus: Literal["done", "partial", "failed"] | None = None
 	analysis: Analysis | None = None
 	answer: AskAnswer | None = None
+	duel: DuelResult | None = None
 
 
 class ScoutRequest(Contract):
@@ -310,18 +350,13 @@ class AskChunk(Contract):
 	provider: Provider | None = None
 
 
-class DuelVerdict(Contract):
-	summary: str
-	evidenceA: list[FileRef]
-	evidenceB: list[FileRef]
-
-
 class DuelRequest(Contract):
 	runId: str
 	mapA: ArchitectureMap
-	auditA: AuditReport
+	# None when that repository's analysis is partial: the map alone still backs a comparison.
+	auditA: AuditReport | None = None
 	mapB: ArchitectureMap
-	auditB: AuditReport
+	auditB: AuditReport | None = None
 	lang: Lang
 
 
@@ -394,6 +429,9 @@ CONTRACT_MODELS: tuple[type[Contract], ...] = (
 	StageRecord,
 	Analysis,
 	AskAnswer,
+	DuelVerdict,
+	DuelMetrics,
+	DuelResult,
 	StageEvent,
 	ScoutRequest,
 	ScoutResponse,
@@ -406,7 +444,6 @@ CONTRACT_MODELS: tuple[type[Contract], ...] = (
 	AskTurn,
 	AskRequest,
 	AskChunk,
-	DuelVerdict,
 	DuelRequest,
 	DuelResponse,
 	RunRequest,
