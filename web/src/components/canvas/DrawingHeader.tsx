@@ -1,17 +1,21 @@
-import { ArrowUpRight, MessageSquare, RotateCw, Route } from "lucide-react";
+import { ArrowUpRight, MessageCircleQuestion, MessageSquare, RotateCw, Route } from "lucide-react";
 import { t, type Lang } from "../../lib/i18n";
 import { ASI_ONE_CHAT_URL, chatPrompt } from "../../lib/links";
 import type { Phase, RepoRun } from "../../lib/run";
+import { SharePopover } from "../share/SharePopover";
 import { CopyButton } from "../ui/copy-button";
 import { Tooltip } from "../ui/tooltip";
 import { useCountdown } from "../ui/use-countdown";
 
 const BUSY: readonly Phase[] = ["resolving", "scouting", "analyzing", "localizing"];
-// Text from 1024px up, icon-only below; each button keeps one width in every state and language.
-const ACTION =
-	"relative inline-flex h-8 shrink-0 items-center justify-center gap-2 rounded-xs border border-control-border bg-sheet px-2 text-14 text-ink-1 transition-[background-color] hover:bg-paper after:absolute after:-inset-1.5 disabled:text-ink-3 disabled:hover:bg-sheet max-lg:w-8 max-lg:px-0";
+// Text from 1024px up, icon-only below; each button keeps one width in every state and language. The ASI:One link, the
+// longest label, shows its text from 1280px up, so at 1024px the drawing's name keeps its room in every language.
+const BUTTON =
+	"relative inline-flex h-8 shrink-0 items-center justify-center gap-2 rounded-xs border border-control-border bg-sheet px-2 text-14 text-ink-1 transition-[background-color] hover:bg-paper after:absolute after:-inset-1.5 disabled:text-ink-3 disabled:hover:bg-sheet";
+const ACTION = `${BUTTON} max-lg:w-8 max-lg:px-0`;
+const ACTION_XL = `${BUTTON} max-xl:w-8 max-xl:px-0`;
 
-/** The drawing's header strip: `fullName@sha`, replay or live, and the page actions (V1-05, V1-07, V1-08). */
+/** The drawing's header strip: `fullName@sha`, replay or live, and the page actions (V1-05, V1-07, V1-08, V2-01 to V2-04). */
 export function DrawingHeader({
 	run,
 	owner,
@@ -20,6 +24,8 @@ export function DrawingHeader({
 	tourReady,
 	touring,
 	onStartTour,
+	asking,
+	onAsk,
 }: {
 	run: RepoRun;
 	owner: string;
@@ -28,6 +34,9 @@ export function DrawingHeader({
 	tourReady: boolean;
 	touring: boolean;
 	onStartTour: () => void;
+	/** The repository question drawer is open; the button opens and closes it. */
+	asking: boolean;
+	onAsk: () => void;
 }) {
 	const meta = run.analysis?.repo ?? run.scout?.repo ?? null;
 	const busy = BUSY.includes(run.phase);
@@ -36,6 +45,7 @@ export function DrawingHeader({
 	const rerun = t("page.rerun", {}, lang);
 	const start = t("guide.start", {}, lang);
 	const chat = t("page.chat", {}, lang);
+	const askLabel = t("ask.open", {}, lang);
 	const prompt = chatPrompt(meta?.owner ?? owner, meta?.name ?? repo);
 
 	return (
@@ -54,6 +64,13 @@ export function DrawingHeader({
 						<span className="max-lg:sr-only">{start}</span>
 					</button>
 				</Tooltip>
+				<Tooltip label={askLabel}>
+					<button type="button" aria-label={askLabel} aria-haspopup="dialog" aria-expanded={asking} disabled={!run.analysis} onClick={onAsk} className={`${ACTION} aria-expanded:bg-paper`}>
+						<MessageCircleQuestion aria-hidden className="size-4 shrink-0" />
+						<span className="max-lg:sr-only">{askLabel}</span>
+					</button>
+				</Tooltip>
+				<SharePopover analysis={run.analysis} lang={lang} className={`${ACTION} data-[popup-open]:bg-paper`} labelClassName="max-lg:sr-only" />
 				<Tooltip label={rerun}>
 					<button type="button" aria-label={rerun} disabled={busy || Boolean(wait)} onClick={run.rerun} className={`${ACTION} lg:min-w-28`}>
 						<RotateCw aria-hidden className="size-4 shrink-0" />
@@ -61,10 +78,10 @@ export function DrawingHeader({
 					</button>
 				</Tooltip>
 				<Tooltip label={chat}>
-					<a href={ASI_ONE_CHAT_URL} target="_blank" rel="noreferrer" aria-label={chat} className={ACTION}>
+					<a href={ASI_ONE_CHAT_URL} target="_blank" rel="noreferrer" aria-label={chat} className={ACTION_XL}>
 						<MessageSquare aria-hidden className="size-4 shrink-0" />
-						<span className="max-lg:sr-only">{chat}</span>
-						<ArrowUpRight aria-hidden className="size-3 shrink-0 text-ink-3 max-lg:hidden" />
+						<span className="max-xl:sr-only">{chat}</span>
+						<ArrowUpRight aria-hidden className="size-3 shrink-0 text-ink-3 max-xl:hidden" />
 					</a>
 				</Tooltip>
 				<CopyButton text={prompt} label={t("page.copyPromptTip", { prompt }, lang)} copiedLabel={t("page.copied", {}, lang)} className={ACTION}>

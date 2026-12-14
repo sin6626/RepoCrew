@@ -1,17 +1,24 @@
 import { Drawer } from "@base-ui/react/drawer";
 import { ArrowUpRight, Check, X } from "lucide-react";
-import { useRef } from "react";
+import { useMemo, useRef } from "react";
+import { mergeExcerpts, type Ask } from "../../lib/ask";
 import type { Analysis, GraphNode } from "../../lib/contract.gen";
 import type { RepoGraph } from "../../lib/graph";
 import { t, type Lang } from "../../lib/i18n";
-import { fileUrl, lineAnchor } from "../../lib/links";
+import { fileUrl } from "../../lib/links";
 import { AgentText } from "../AgentText";
+import { AskComposer, AskConversation } from "../ask/AskThread";
 import type { Revision } from "../revisions/numbering";
 import { CodeExcerpt } from "./CodeExcerpt";
+import { FileLink } from "./FileLink";
 
 export const DRAWER_WIDTH = 440;
 /** Below 640px: the bottom sheet's share of the viewport height (`max-sm:h-[62dvh]`). */
 export const SHEET_HEIGHT = 0.62;
+/** The drawer's sheet, shared by the node drawer and the repository question drawer, which take the same place. */
+export const DRAWER_POPUP =
+	"fixed top-24 right-0 bottom-0 z-40 flex w-[440px] flex-col border-l border-node-border bg-sheet transition-transform duration-[240ms] ease-out outline-none motion-reduce:transition-none data-[ending-style]:translate-x-full data-[starting-style]:translate-x-full max-sm:top-auto max-sm:left-0 max-sm:h-[62dvh] max-sm:w-full max-sm:border-t max-sm:border-l-0 max-sm:data-[ending-style]:translate-x-0 max-sm:data-[ending-style]:translate-y-full max-sm:data-[starting-style]:translate-x-0 max-sm:data-[starting-style]:translate-y-full";
+export const DRAWER_CLOSE = "relative -mt-1 -mr-2 grid size-8 shrink-0 place-items-center rounded-xs text-ink-2 hover:text-ink-1 after:absolute after:-inset-1.5";
 
 function NodeList({ ids, graph, onSelect, lang }: { ids: readonly string[]; graph: RepoGraph; onSelect: (nodeId: string) => void; lang: Lang }) {
 	if (!ids.length) return <p className="text-14 text-ink-3">{t("drawer.none", {}, lang)}</p>;
@@ -36,12 +43,15 @@ function NodeList({ ids, graph, onSelect, lang }: { ids: readonly string[]; grap
  * The node's detail drawing (V1-04, 6.6): a Base UI Drawer, 440px on the right and a bottom sheet below 640px. It is
  * not modal, so the drawing stays live: clicking another node swaps the content, Esc or the close button shuts it.
  * Sections are grouped by spacing only. Every link is built from a path with `fileUrl()`; every agent text is plain.
+ * Once the analysis is in, the drawer also takes follow-up questions about the node (PRD V2-01): the conversation ends
+ * the scrolling content, the composer stays at the bottom, and files Scout read for an answer join the code previews.
  */
 export function NodeDrawer({
 	node,
 	graph,
 	analysis,
 	revisions,
+	ask,
 	lang,
 	compact,
 	onSelect,
@@ -51,6 +61,8 @@ export function NodeDrawer({
 	graph: RepoGraph;
 	analysis: Analysis | null;
 	revisions: readonly Revision[];
+	/** Follow-up questions; `null` until the analysis exists. */
+	ask: Ask | null;
 	lang: Lang;
 	compact: boolean;
 	onSelect: (nodeId: string) => void;
@@ -63,20 +75,22 @@ export function NodeDrawer({
 	const around = current ? graph.neighborhood(current.id) : null;
 	const notes = current ? revisions.filter(({ finding }) => finding.nodeIds?.includes(current.id)) : [];
 	const repo = analysis?.repo ?? null;
+	const history = ask?.history;
+	const excerpts = useMemo(() => mergeExcerpts(analysis?.excerpts ?? [], history?.flatMap((turn) => turn.answer.excerpts ?? []) ?? []), [analysis, history]);
 
 	return (
 		<Drawer.Root open={node !== null} onOpenChange={(open) => !open && onClose()} modal={false} disablePointerDismissal swipeDirection={compact ? "down" : "right"}>
 			<Drawer.Portal>
 				<Drawer.Popup
 					aria-label={current ? t("drawer.title", { name: current.label }, lang) : undefined}
-					className="fixed top-24 right-0 bottom-0 z-40 flex w-[440px] flex-col border-l border-node-border bg-sheet transition-transform duration-[240ms] ease-out outline-none motion-reduce:transition-none data-[ending-style]:translate-x-full data-[starting-style]:translate-x-full max-sm:top-auto max-sm:left-0 max-sm:h-[62dvh] max-sm:w-full max-sm:border-t max-sm:border-l-0 max-sm:data-[ending-style]:translate-x-0 max-sm:data-[ending-style]:translate-y-full max-sm:data-[starting-style]:translate-x-0 max-sm:data-[starting-style]:translate-y-full"
+					className={DRAWER_POPUP}
 				>
 					{current && around && (
 						<>
 							<header className="flex shrink-0 items-start gap-3 border-b border-node-border px-5 py-4">
 								<span className="mt-1 rounded-xs border border-hairline px-1 font-mono text-11 leading-[14px] tracking-label text-ink-2">{t(`drawing.kind.${current.kind}`, {}, lang)}</span>
 								<Drawer.Title className="min-w-0 flex-1 text-16 font-semibold text-ink-1 [overflow-wrap:anywhere]">{t("drawer.title", { name: current.label }, lang)}</Drawer.Title>
-								<Drawer.Close aria-label={t("drawer.close", {}, lang)} className="relative -mt-1 -mr-2 grid size-8 shrink-0 place-items-center rounded-xs text-ink-2 hover:text-ink-1 after:absolute after:-inset-1.5">
+								<Drawer.Close aria-label={t("drawer.close", {}, lang)} className={DRAWER_CLOSE}>
 									<X aria-hidden className="size-4" />
 								</Drawer.Close>
 							</header>
@@ -112,16 +126,7 @@ export function NodeDrawer({
 													<span className="min-w-0">
 														<AgentText text={finding.title} className="block text-14 font-medium text-ink-1" />
 														<AgentText text={finding.detail} className="mt-1 block text-12 text-ink-2" />
-														{repo &&
-															finding.evidence.map((ref) => (
-																<a key={`${ref.path}${lineAnchor(ref)}`} href={fileUrl(repo, ref)} target="_blank" rel="noreferrer" className="flex min-h-6 items-center gap-1 font-mono text-11 text-ink-2 hover:text-ink-1 max-sm:min-h-11">
-																	<span className="[overflow-wrap:anywhere]">
-																		{ref.path}
-																		{lineAnchor(ref).replace("#L", ":").replace("-L", "–")}
-																	</span>
-																	<span className="flex h-[1lh] shrink-0 items-center"><ArrowUpRight aria-hidden className="size-3" /></span>
-																</a>
-															))}
+														{repo && finding.evidence.map((ref) => <FileLink key={`${ref.path}:${ref.startLine}-${ref.endLine}`} repo={repo} file={ref} />)}
 													</span>
 												</li>
 											))}
@@ -133,7 +138,7 @@ export function NodeDrawer({
 									<h3 className="drawing-label">{t("drawer.files", {}, lang)}</h3>
 									<ul className="mt-2 space-y-4">
 										{current.files.map((file) => {
-											const excerpt = graph.excerptFor(file.path);
+											const excerpt = excerpts.find((candidate) => candidate.path === file.path);
 											return (
 												<li key={file.path}>
 													<div className="flex items-start justify-between gap-3">
@@ -157,7 +162,18 @@ export function NodeDrawer({
 										})}
 									</ul>
 								</section>
+
+								{ask && analysis && (
+									<section className="mt-8">
+										<h3 className="drawing-label">{t("ask.aboutNode", {}, lang)}</h3>
+										<div className="mt-2">
+											<AskConversation ask={ask} analysis={analysis} graph={graph} nodeId={current.id} lang={lang} onSelect={onSelect} />
+										</div>
+									</section>
+								)}
 							</div>
+							{/* A new node starts a new question: Architect again, an empty box. */}
+							{ask && analysis && <AskComposer key={current.id} ask={ask} nodeId={current.id} lang={lang} />}
 						</>
 					)}
 				</Drawer.Popup>

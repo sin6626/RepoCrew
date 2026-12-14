@@ -1,11 +1,13 @@
 import { getViewportForBounds, ReactFlowProvider, useReactFlow } from "@xyflow/react";
 import { motion, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useAsk } from "../../lib/ask";
 import { buildGraph, NODE_HEIGHT, NODE_WIDTH } from "../../lib/graph";
 import type { Lang } from "../../lib/i18n";
 import type { Phase, RepoRun } from "../../lib/run";
 import { currentStep, useTour } from "../../lib/tour";
 import { useTheme } from "../../theme/theme";
+import { AskDrawer } from "../ask/AskDrawer";
 import { Banners } from "../banners/Banners";
 import { DRAWER_WIDTH, NodeDrawer, SHEET_HEIGHT } from "../drawer/NodeDrawer";
 import { ErrorCard } from "../errors/ErrorCard";
@@ -60,8 +62,9 @@ export default function TourView(props: { owner: string; repo: string; run: Repo
 }
 
 /**
- * The drawing, its header, notes, banners, the error card, the revision table, the title block, the node drawer and
- * the 5-step tour. Data comes from `useRepoRun` and `graph.ts`; tour state only from `tour.ts`.
+ * The drawing, its header, notes, banners, the error card, the revision table, the title block, the node drawer, the
+ * repository question drawer and the 5-step tour. Data comes from `useRepoRun` and `graph.ts`; tour state only from
+ * `tour.ts`; follow-up questions only from `ask.ts`.
  */
 function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: string; run: RepoRun; lang: Lang; treeRef: string | null }) {
 	const theme = useTheme();
@@ -73,11 +76,22 @@ function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: 
 	const revisions = useMemo(() => (run.audit ? numberFindings(run.audit) : []), [run.audit]);
 	const marks = useMemo(() => (run.map && run.audit ? revisionMarks(revisions) : null), [run.map, run.audit, revisions]);
 	const [picked, setPicked] = useState<string | null>(null);
+	// The repository question drawer. It and the node drawer share one place on screen, so one closes the other.
+	const [asking, setAsking] = useState(false);
+	const analysis = run.analysis;
+	// One conversation per commit for the whole page: the node drawers and the repository drawer all add to it.
+	const ask = useAsk(analysis && { owner: analysis.repo.owner, repo: analysis.repo.name }, analysis?.repo.commitSha ?? null, lang);
 	// The revision table and the title block (its full block below 640px) are open or folded here, so folding them for
 	// the tour or the drawer happens in the same render that opens those, and the camera measures the folded layout.
 	const [revisionsOpen, setRevisionsOpen] = useState(!compact);
 	const [titleOpen, setTitleOpen] = useState(false);
 	const selected = (picked && graph?.nodes.find((node) => node.id === picked)) || null;
+	// A rerun drops the analysis, and with it the conversation: the drawer closes and stays closed when it is back.
+	const askOpen = asking && analysis !== null;
+	useEffect(() => {
+		if (!analysis) setAsking(false);
+	}, [analysis]);
+	const drawerOpen = selected !== null || askOpen;
 	const step = currentStep(run.map, tour);
 	// The drawer's neighborhood wins over the tour step: a node clicked mid-tour shows its own up- and downstream.
 	const focus = useMemo(() => {
@@ -123,7 +137,7 @@ function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: 
 			...now,
 			top: now.top + MARKS_ABOVE,
 			bottom: compact ? now.bottom + TOUR_PANEL + 8 : Math.max(now.bottom, TOUR_PANEL + 32),
-			right: now.right + (selected && !compact ? DRAWER_WIDTH : 0),
+			right: now.right + (drawerOpen && !compact ? DRAWER_WIDTH : 0),
 		};
 	};
 
@@ -162,6 +176,7 @@ function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: 
 				setRevisionsOpen(false);
 				setTitleOpen(false);
 			}
+			if (nodeId) setAsking(false);
 			reveal.current = nodeId;
 			setPicked(nodeId);
 		},
@@ -190,6 +205,7 @@ function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: 
 
 	const startTour = useCallback(() => {
 		setPicked(null);
+		setAsking(false);
 		if (compact) {
 			setRevisionsOpen(false);
 			setTitleOpen(false);
@@ -197,11 +213,23 @@ function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: 
 		controller.enter(flow.getViewport());
 	}, [controller, flow, compact]);
 
+	/** Opens or closes the repository questions. Mid-tour, opening pauses autoplay, as a node click does. */
+	const toggleAsk = () => {
+		if (askOpen) return setAsking(false);
+		if (tour.active) controller.pause();
+		setPicked(null);
+		if (compact) {
+			setRevisionsOpen(false);
+			setTitleOpen(false);
+		}
+		setAsking(true);
+	};
+
 	const repoMeta = run.analysis?.repo ?? run.scout?.repo ?? null;
 	// Below 640px the revision table and the title block take turns: opening one folds the other. What sits under the
 	// bottom sheet (zoom controls, title row) steps aside while it is open; the zoom controls also give way to the
 	// expanded title block, which covers them.
-	const sheetOpen = compact && selected !== null;
+	const sheetOpen = compact && drawerOpen;
 	const openRevisions = (open: boolean) => {
 		setRevisionsOpen(open);
 		if (open && compact) setTitleOpen(false);
@@ -214,7 +242,7 @@ function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: 
 
 	return (
 		<main className="flex h-[calc(100dvh-48px)] flex-col">
-			<DrawingHeader run={run} owner={owner} repo={repo} lang={lang} tourReady={Boolean(graph) && TOUR_READY.includes(run.phase)} touring={tour.active} onStartTour={startTour} />
+			<DrawingHeader run={run} owner={owner} repo={repo} lang={lang} tourReady={Boolean(graph) && TOUR_READY.includes(run.phase)} touring={tour.active} onStartTour={startTour} asking={askOpen} onAsk={toggleAsk} />
 			<div ref={canvas} className="relative min-h-0 flex-1 overflow-hidden">
 				{graph ? (
 					// Cached results only fade in, at most 200ms (PRD 5.8, P7); with reduced motion they just appear.
@@ -256,13 +284,24 @@ function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: 
 				)}
 				{tour.active && !sheetOpen && (
 					<div data-overlay className="pointer-events-none absolute bottom-4 left-4 max-sm:right-4 max-sm:bottom-[72px]">
-						<TourPanel state={tour} step={step} controller={controller} lang={lang} compact={compact} drawerOpen={selected !== null} onExit={exitTour} />
+						<TourPanel state={tour} step={step} controller={controller} lang={lang} compact={compact} drawerOpen={drawerOpen} onExit={exitTour} />
 					</div>
 				)}
 			</div>
 			{graph && (
-				<NodeDrawer node={selected?.data.node ?? null} graph={graph} analysis={run.analysis} revisions={revisions} lang={lang} compact={compact} onSelect={select} onClose={() => setPicked(null)} />
+				<NodeDrawer
+					node={selected?.data.node ?? null}
+					graph={graph}
+					analysis={analysis}
+					revisions={revisions}
+					ask={analysis ? ask : null}
+					lang={lang}
+					compact={compact}
+					onSelect={select}
+					onClose={() => setPicked(null)}
+				/>
 			)}
+			{graph && analysis && <AskDrawer open={askOpen} returnFocus={!tour.active} ask={ask} analysis={analysis} graph={graph} lang={lang} compact={compact} onSelect={select} onClose={() => setAsking(false)} />}
 		</main>
 	);
 }

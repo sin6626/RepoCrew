@@ -10,10 +10,14 @@ import { useEdgeFade } from "../ui/use-edge-fade";
 const BUTTON =
 	"relative grid size-8 place-items-center rounded-xs border border-control-border bg-sheet text-ink-1 transition-[background-color] hover:bg-paper after:absolute after:-inset-1.5 disabled:text-ink-3 disabled:hover:bg-sheet";
 
-/** Keys that belong to whatever has focus: typing, the language list, or a focused button's own Space. */
+/**
+ * Keys that belong to whatever has focus: typing (the question box too), the language list, the expert picker's
+ * arrows, a focused button's own Space, and Esc inside an open popup (the share popover, a drawer) that closes it.
+ */
 function ownsKey(target: EventTarget | null, key: string): boolean {
 	if (!(target instanceof HTMLElement)) return false;
-	if (target.closest("input, textarea, select, [contenteditable='true'], [role='combobox'], [role='listbox']")) return true;
+	if (target.closest("input, textarea, select, [contenteditable='true'], [role='combobox'], [role='listbox'], [role='radiogroup']")) return true;
+	if (key === "Escape") return Boolean(target.closest("[role='dialog']"));
 	return key === " " && Boolean(target.closest("button, a"));
 }
 
