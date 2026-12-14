@@ -312,7 +312,7 @@ v1 可滑项仍记在这里：异语言请求撞上在飞 run 时的排队逻辑
 
 串行推进，顺序为 V3-M1、V3-U1，每条都要经 Reviewer 通过后再勾选并推送。V3-02 由 Sin 在晚间自行完成。
 
-- [ ] **V3-M1** `[Main]` 后端双仓对比管线与前端受保护逻辑层（PRD V3-01）
+- [x] **V3-M1** `[Main]` 后端双仓对比管线与前端受保护逻辑层（PRD V3-01）
 	- 范围：`agents/repocrew/duel.py`（新建）、`models.py`（`DuelMetrics`、`DuelResult`、`StageEvent.duel`，`DuelRequest.auditA`/`auditB` 可空）、`prompts/`、`auditor.py`、`coordinator.py`（`DuelService`）、`cache.py`、`limits.py`、`lang.py`、`bridge.py`、`validate.py`、`web/functions/api/duel/index.ts`、`agents/tests/fake_llm.py`、`agents/tests/`、`shared/fixtures/duel-metrics.json`、重新生成的 `shared/contract.schema.json` 与 `web/src/lib/contract.gen.ts`，以及 `web/src/lib/route.ts`、`api.ts`、`duel.ts`（新建）及其测试。
 	- 内容：
 		- 入口：`POST /api/duel` 经 `forward()` 转到 `POST /bridge/duel`，入参 `{ a, b, lang }`，返回 `{ runId }` 或 `{ error, retryAfterSec }`；两边进度、`Auditor` 对比发言和终态 `run` 事件的 `duel: DuelResult` 都经已有的事件接口返回。
