@@ -275,7 +275,7 @@
 
 串行推进，顺序为 V2-M1、V2-M2、V2-U1、V2-U2，每条都要经 Reviewer 通过后再勾选并推送。
 
-- [ ] **V2-M1** `[Main]` 后端指着图追问管线（PRD V2-01）
+- [x] **V2-M1** `[Main]` 后端指着图追问管线（PRD V2-01）
 	- 范围：`agents/repocrew/ask.py`（新建）、`models.py`（`AskRequest`、`AskChunk`、`AskAnswer`、`StageEvent.answer`）、`prompts/`、`llm.py`（纯文本流式）、`scout.py`、`architect.py`、`auditor.py`、`coordinator.py`、`bridge.py`、`limits.py`、`lang.py`、`web/functions/api/ask/index.ts`、`agents/tests/fake_llm.py`、`agents/tests/`，以及重新生成的 `shared/contract.schema.json` 与 `web/src/lib/contract.gen.ts`。
 	- 内容：
 		- 入口：`POST /api/ask` 经 `forward()` 转到 `POST /bridge/ask`，返回 `{ runId }` 或 `{ error, retryAfterSec }`；回答经已有的事件接口分块返回，`status` 为 `message`。
