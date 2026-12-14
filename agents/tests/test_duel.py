@@ -17,7 +17,7 @@ from repocrew.auditor import answer_duel, generate_verdict
 from repocrew.cache import duel_key
 from repocrew.duel import CYCLE_LIMIT, EVIDENCE_MAX, Side, compute_metrics, count_cycles, validate_verdict
 from repocrew.lang import language_ok
-from repocrew.limits import DAILY_LLM_CALLS, WINDOW_SEC, SlidingWindow
+from repocrew.limits import CONCURRENCY_RETRY_AFTER_SEC, DAILY_LLM_CALLS, MAX_CONCURRENT_DUELS, WINDOW_SEC, SlidingWindow
 from repocrew.llm import LLM, Endpoint, LLMError
 from repocrew.models import ArchitectureMap, DuelApiRequest, DuelRequest, DuelResponse, DuelVerdict, FileRef, GraphEdge, GraphNode, RepoRef
 from repocrew.validate import InvalidOutput, cited_paths
@@ -455,19 +455,33 @@ async def test_only_uncached_verdicts_count_against_the_duel_window_and_daily_bu
 	service, specialists = world
 	await seed(service, flask_en, small_analysis)
 	service.limits.duels = SlidingWindow(1, WINDOW_SEC, lambda: clock[0])
+	first = (await finished(service, await service.request_duel(pair(), "1.1.1.1")))[-1].duel
+	assert (first.status, first.retryAfterSec) == ("done", None)
 	assert (await finished(service, await service.request_duel(pair(), "1.1.1.1")))[-1].duel.status == "done"
-	assert (await finished(service, await service.request_duel(pair(), "1.1.1.1")))[-1].duel.status == "done"
+	clock[0] += 100
 	refused = (await finished(service, await service.request_duel(pair("sindresorhus/escape-string-regexp", "pallets/flask"), "1.1.1.1")))[-1].duel
-	assert (refused.status, refused.stage.error) == ("partial", "client_rate_limited")
+	# The window's own wait reaches the browser: 600 s from the first verdict, 100 s of it gone.
+	assert (refused.status, refused.verdict, refused.stage.error, refused.retryAfterSec) == ("partial", None, "client_rate_limited", WINDOW_SEC - 100)
 	other = (await finished(service, await service.request_duel(pair("sindresorhus/escape-string-regexp", "pallets/flask"), "2.2.2.2")))[-1].duel
-	assert other.status == "done"
+	assert (other.status, other.retryAfterSec) == ("done", None)
 	assert specialists.calls == {"auditor": 2}
 
 	service.cache.path(duel_key(flask_en.repo, small_analysis.repo, "en")).unlink()
 	service.limits.llm.spend(DAILY_LLM_CALLS - service.limits.llm.spent)
 	broke = (await finished(service, await service.request_duel(pair(), "3.3.3.3")))[-1].duel
 	assert (broke.status, broke.stage.error) == ("partial", "client_rate_limited")
+	assert broke.retryAfterSec == service.limits.llm.seconds_until_reset() > 0
 	assert specialists.calls == {"auditor": 2} and service.limits.active_duels == 0
+
+
+async def test_a_full_duel_concurrency_returns_its_retry_wait(world, flask_en, small_analysis):
+	service, specialists = world
+	await seed(service, flask_en, small_analysis)
+	service.limits.active_duels = MAX_CONCURRENT_DUELS
+	busy = (await finished(service, await service.request_duel(pair(), "1.1.1.1")))[-1]
+	assert (busy.runStatus, busy.duel.stage.error, busy.duel.retryAfterSec) == ("partial", "client_rate_limited", CONCURRENCY_RETRY_AFTER_SEC)
+	assert json.loads(busy.json())["duel"]["retryAfterSec"] == CONCURRENCY_RETRY_AFTER_SEC
+	assert "auditor" not in specialists.calls and service.limits.active_duels == MAX_CONCURRENT_DUELS
 
 
 async def test_concurrent_requests_for_one_pair_share_one_run(world, flask_en, small_analysis):

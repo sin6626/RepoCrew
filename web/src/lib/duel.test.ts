@@ -238,6 +238,21 @@ describe("DuelController (PRD V3-01)", () => {
 		expect(state).toMatchObject({ verdict: null, verdictError: "agent_timeout", metricsA: result.metricsA, metricsB: result.metricsB, b: escapeStringRegexp() });
 	});
 
+	it("passes on the wait of a verdict a limit refused after both sides came from caches", async () => {
+		const server = backend(warm());
+		const partial = duelResult("run_1", flask("en"), escapeStringRegexp(), "partial");
+		const refused: DuelResult = { ...partial, stage: { ...partial.stage!, status: "failed", durationMs: 0, error: "client_rate_limited" }, retryAfterSec: 500 };
+		server.script("run_1", duelEvents("run_1", { runStatus: "partial", duel: refused }));
+		const duel = open(server);
+		const state = await until(duel, (s) => s.phase === "partial");
+		expect(state).toMatchObject({ verdict: null, verdictError: "client_rate_limited", retryAfterSec: 500, error: null, isLive: false, a: flask("en") });
+		duel.swap();
+		expect(duel.getSnapshot()).toMatchObject({ verdictError: "client_rate_limited", retryAfterSec: 500, a: escapeStringRegexp() });
+		const done = backend(warm());
+		done.script("run_1", duelEvents("run_1", { runStatus: "done", duel: { ...duelResult("run_1", flask("en"), escapeStringRegexp()), retryAfterSec: null } }));
+		expect(await until(open(done), (s) => s.phase === "done")).toMatchObject({ retryAfterSec: null, verdictError: null });
+	});
+
 	it("swaps sides on screen without asking again, also when the URL follows", async () => {
 		const server = backend(warm());
 		const result = duelResult("run_1", flask("en"), escapeStringRegexp());

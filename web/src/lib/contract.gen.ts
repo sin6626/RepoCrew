@@ -253,6 +253,7 @@ export interface DuelResult {
 	metricsB: DuelMetrics;
 	verdict?: DuelVerdict | null;
 	stage?: StageRecord | null;
+	retryAfterSec?: number | null;
 	createdAt: string;
 }
 /**

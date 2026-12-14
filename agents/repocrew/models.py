@@ -235,6 +235,8 @@ class DuelResult(Contract):
 	verdict: DuelVerdict | None = None
 	# Auditor's comparison call: model, provider, duration, and the error when the verdict is missing.
 	stage: StageRecord | None = None
+	# Seconds until a verdict may be asked again, set only when a limit refused it (`stage.error` is client_rate_limited).
+	retryAfterSec: int | None = None
 	createdAt: str
 
 	@root_validator(skip_on_failure=True)

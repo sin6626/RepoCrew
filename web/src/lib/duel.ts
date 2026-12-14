@@ -200,7 +200,7 @@ function fromResult(state: RepoDuelState, duel: DuelResult, events: readonly Sta
 		notes: notesOf(events),
 		error: null,
 		verdictError: duel.status === "partial" ? (duel.stage?.error ?? "agent_timeout") : null,
-		retryAfterSec: null,
+		retryAfterSec: duel.retryAfterSec ?? null,
 	};
 }
 

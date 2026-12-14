@@ -549,7 +549,7 @@ class DuelService:
 		try:
 			log.emit("run", "started")
 			first, second = await self._both_sides(log, repos, sides, lang)
-			verdict, record = await self._verdict(log, first, second, lang, client)
+			verdict, record, retry_after = await self._verdict(log, first, second, lang, client)
 			result = DuelResult(
 				runId=log.run_id,
 				status="done" if verdict else "partial",
@@ -560,6 +560,7 @@ class DuelService:
 				metricsB=compute_metrics(second.map),
 				verdict=verdict,
 				stage=record,
+				retryAfterSec=retry_after,
 				createdAt=now_iso(),
 			)
 			log.emit("run", "done", runStatus=result.status, duel=result)
@@ -609,17 +610,18 @@ class DuelService:
 			return last.analysis
 		raise SideFailed(last.error or "agent_timeout")
 
-	async def _verdict(self, log: RunLog, first: Analysis, second: Analysis, lang: Lang, client: str) -> tuple[DuelVerdict | None, StageRecord]:
+	async def _verdict(self, log: RunLog, first: Analysis, second: Analysis, lang: Lang, client: str) -> tuple[DuelVerdict | None, StageRecord, int | None]:
+		"""The verdict and Auditor's record, plus the seconds to wait when a limit refused the LLM call."""
 		names = {"a": first.repo.fullName, "b": second.repo.fullName}
 		if cached := self.service.cache.get_duel(first.repo, second.repo, lang):
 			verdict, record = cached
 			log.emit("auditor", "skipped", line=_duel_line(verdict, names, lang), model=record.model)
-			return verdict, record
+			return verdict, record, None
 		record = partial(StageRecord, stage="auditor", agentAddress=log.addresses["auditor"], startedAt=now_iso())
 		limits = self.service.limits
-		if limits.admit_duel(client, DUEL_LLM_CALLS):
+		if retry_after := limits.admit_duel(client, DUEL_LLM_CALLS):
 			log.emit("auditor", "failed", line=stage_line("failed", lang, agent="Auditor", error="client_rate_limited"), error="client_rate_limited")
-			return None, record(status="failed", durationMs=0, error="client_rate_limited")
+			return None, record(status="failed", durationMs=0, error="client_rate_limited"), retry_after
 		began = time.monotonic()
 		log.emit("auditor", "started", line=stage_line("duel_started", lang, **names))
 		message = DuelRequest(runId=log.run_id, mapA=first.map, auditA=first.audit, mapB=second.map, auditB=second.audit, lang=lang)
@@ -646,11 +648,11 @@ class DuelService:
 			status = "timeout" if response is None else "failed"
 			line = stage_line("timeout", lang, agent="Auditor", seconds=f"{self.timeout:g}") if response is None else stage_line("failed", lang, agent="Auditor", error=code)
 			log.emit("auditor", status, line=line, error=code, model=model)
-			return None, record(status=status, durationMs=duration, model=model, provider=provider, error=code)
+			return None, record(status=status, durationMs=duration, model=model, provider=provider, error=code), None
 		done = record(status="done", durationMs=duration, model=model, provider=provider)
 		log.emit("auditor", "done", line=_duel_line(verdict, names, lang), model=model)
 		self.service.cache.put_duel(first.repo, second.repo, lang, verdict, done)
-		return verdict, done
+		return verdict, done, None
 
 
 def _duel_line(verdict: DuelVerdict, names: dict[str, str], lang: Lang) -> str:

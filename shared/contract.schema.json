@@ -845,6 +845,16 @@
 						}
 					]
 				},
+				"retryAfterSec": {
+					"anyOf": [
+						{
+							"type": "integer"
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
 				"createdAt": {
 					"type": "string"
 				}
