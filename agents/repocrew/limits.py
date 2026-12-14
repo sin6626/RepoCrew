@@ -11,6 +11,9 @@ CHAT_COLD_STARTS_PER_SENDER = 5
 QUESTIONS_PER_CLIENT = 20
 # Repo Duel verdicts that need an LLM call (PRD 8.7 has no duel number; a cached verdict counts against nothing).
 DUELS_PER_CLIENT = 10
+# Repo Duel requests of any kind: enough to switch language, swap sides and reload, while capping the run logs a
+# client can leave in memory (each holds both analyses for 10 minutes).
+DUEL_REQUESTS_PER_CLIENT = 45
 MAX_CONCURRENT_DUELS = 4
 # Follow-up answers in flight at once (PRD 8.7 has no number; this only protects the LLM budget from bursts).
 MAX_CONCURRENT_ASKS = 8
@@ -74,6 +77,7 @@ class Limits:
 		self.chat = SlidingWindow(CHAT_COLD_STARTS_PER_SENDER, WINDOW_SEC, clock)
 		self.questions = SlidingWindow(QUESTIONS_PER_CLIENT, WINDOW_SEC, clock)
 		self.duels = SlidingWindow(DUELS_PER_CLIENT, WINDOW_SEC, clock)
+		self.duel_requests = SlidingWindow(DUEL_REQUESTS_PER_CLIENT, WINDOW_SEC, clock)
 		self.llm = DailyBudget(DAILY_LLM_CALLS, clock)
 		self.active_cold_starts = 0
 		self.active_asks = 0
@@ -108,6 +112,9 @@ class Limits:
 
 	def release_question(self) -> None:
 		self.active_asks -= 1
+
+	def admit_duel_request(self, client: str) -> int | None:
+		return self.duel_requests.acquire(client)
 
 	def admit_duel(self, client: str, llm_calls: int) -> int | None:
 		"""One uncached Repo Duel verdict: global concurrency, the daily LLM budget, then the client's window. Release with `release_duel`."""

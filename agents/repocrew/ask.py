@@ -19,7 +19,7 @@ from repocrew import prompts
 from repocrew.cache import Cache
 from repocrew.github import parse_repo
 from repocrew.lang import stage_line
-from repocrew.limits import Limits
+from repocrew.limits import CONCURRENCY_RETRY_AFTER_SEC, Limits
 from repocrew.llm import Completion, LLMError
 from repocrew.models import (
 	Analysis,
@@ -282,6 +282,8 @@ class AskService:
 		context = ask_context(self.cache, repo, api.sha, api.lang)
 		if context is None or (api.nodeId is not None and find_node(context[1], api.nodeId) is None):
 			return JobResponse(error="invalid_input")
+		if self.registry.full():
+			return JobResponse(error="client_rate_limited", retryAfterSec=CONCURRENCY_RETRY_AFTER_SEC)
 		if retry_after := self.limits.admit_question(client, ASK_LLM_CALLS):
 			return JobResponse(error="client_rate_limited", retryAfterSec=retry_after)
 		log = self.registry.create()

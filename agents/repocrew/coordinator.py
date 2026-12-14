@@ -20,7 +20,7 @@ from repocrew.chat import Chat, telemetry_from_env
 from repocrew.config import AGENTS_DIR, AgentName, Settings, load_settings, use_certifi_ca_bundle
 from repocrew.duel import Side, compute_metrics, validate_verdict
 from repocrew.github import DEFAULT_RETRY_AFTER_SEC, GitHub, GithubError, Usage, parse_repo
-from repocrew.limits import Limits
+from repocrew.limits import CONCURRENCY_RETRY_AFTER_SEC, Limits
 from repocrew.lang import NATIVE_NAMES, stage_line
 from repocrew.models import (
 	Analysis,
@@ -60,6 +60,9 @@ from repocrew.validate import InvalidOutput, backfill_node_ids, cited_paths, loc
 
 STAGE_TIMEOUT_SEC: dict[StageName, float] = {"scout": 10.0, "architect": 12.0, "auditor": 10.0}
 EVENT_RETENTION_SEC = 600.0
+# Every run keeps its events for EVENT_RETENTION_SEC. Past this many, no new run starts, whatever client key a request
+# carries (a client can rotate IPv6 addresses); cached results are still served.
+MAX_ACTIVE_RUNS = 2000
 AGENT_TITLES = {"scout": "Scout", "architect": "Architect", "auditor": "Auditor"}
 COLD_START_LLM_CALLS = 2
 DUEL_TIMEOUT_SEC = 10.0
@@ -135,6 +138,10 @@ class RunRegistry:
 	def get(self, run_id: str) -> RunLog | None:
 		self._prune()
 		return self.runs.get(run_id)
+
+	def full(self) -> bool:
+		self._prune()
+		return len(self.runs) >= MAX_ACTIVE_RUNS
 
 	def _prune(self) -> None:
 		now = self.clock()
@@ -411,6 +418,8 @@ class Service:
 			return RunResponse(analysis=cached)
 		if flight := self.flights.get((*key, lang)):
 			return RunResponse(runId=flight.log.run_id)
+		if self.registry.full():
+			return RunResponse(error="client_rate_limited", retryAfterSec=CONCURRENCY_RETRY_AFTER_SEC)
 		base = self._base(repo, sha)
 		pending = self._structure_flight(key)
 		if base or pending:
@@ -423,6 +432,8 @@ class Service:
 
 	def _force(self, repo: RepoRef, sha: str, lang: Lang, client: str, key: tuple[str, str]) -> RunResponse:
 		# PRD 5.8: forcing a commit we already have (or are already building) reruns for the event log only; only a new commit may enter the cache.
+		if self.registry.full():
+			return RunResponse(error="client_rate_limited", retryAfterSec=CONCURRENCY_RETRY_AFTER_SEC)
 		if retry_after := self.limits.admit_cold_start(client, True, COLD_START_LLM_CALLS):
 			return RunResponse(error="client_rate_limited", retryAfterSec=retry_after)
 		same_sha = self.cache.get_structure(repo, sha) is not None or self._structure_flight(key) is not None
@@ -452,6 +463,8 @@ class Service:
 		snapshot = self.cache.get_snapshot(repo, sha)
 		if cached is None or cached.status != "partial" or snapshot is None:
 			return RunResponse(error="invalid_input")
+		if self.registry.full():
+			return RunResponse(error="client_rate_limited", retryAfterSec=CONCURRENCY_RETRY_AFTER_SEC)
 		if retry_after := self.limits.admit_llm_work(1):
 			return RunResponse(error="client_rate_limited", retryAfterSec=retry_after)
 		return self._launch(key, lang, lambda log: self._fill_audit(log, cached, snapshot), is_structure=False)
@@ -532,6 +545,12 @@ class DuelService:
 		key = (repo_key(first), repo_key(second), request.lang)
 		if run_id := self.flights.get(key):
 			return JobResponse(runId=run_id)
+		# B-V3-1: a duel of two cached repositories with a cached verdict needs no limit on its own, yet keeps a RunLog
+		# with both analyses for EVENT_RETENTION_SEC. So every new duel request is admitted, before any work is done.
+		if self.service.registry.full():
+			return JobResponse(error="client_rate_limited", retryAfterSec=CONCURRENCY_RETRY_AFTER_SEC)
+		if retry_after := self.service.limits.admit_duel_request(client):
+			return JobResponse(error="client_rate_limited", retryAfterSec=retry_after)
 		repos = (first, second)
 		sides = await asyncio.gather(*(self.service.request_run(RunRequest(repo=f"{repo.owner}/{repo.name}", lang=request.lang), client) for repo in repos))
 		if refused := next((side for side in sides if side.analysis is None and side.runId is None), None):
@@ -623,9 +642,10 @@ class DuelService:
 			log.emit("auditor", "failed", line=stage_line("failed", lang, agent="Auditor", error="client_rate_limited"), error="client_rate_limited")
 			return None, record(status="failed", durationMs=0, error="client_rate_limited"), retry_after
 		began = time.monotonic()
-		log.emit("auditor", "started", line=stage_line("duel_started", lang, **names))
-		message = DuelRequest(runId=log.run_id, mapA=first.map, auditA=first.audit, mapB=second.map, auditB=second.audit, lang=lang)
+		# Nothing between the admission above and this `try` may raise, or the concurrency slot would never come back.
 		try:
+			log.emit("auditor", "started", line=stage_line("duel_started", lang, **names))
+			message = DuelRequest(runId=log.run_id, mapA=first.map, auditA=first.audit, mapB=second.map, auditB=second.audit, lang=lang)
 			response = await asyncio.wait_for(self.service.orchestrator.request("auditor", message, DuelResponse), self.timeout)
 		except TimeoutError:
 			response = None

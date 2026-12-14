@@ -17,9 +17,10 @@ from repocrew.auditor import answer_duel, generate_verdict
 from repocrew.cache import duel_key
 from repocrew.duel import CYCLE_LIMIT, EVIDENCE_MAX, Side, compute_metrics, count_cycles, validate_verdict
 from repocrew.lang import language_ok
-from repocrew.limits import CONCURRENCY_RETRY_AFTER_SEC, DAILY_LLM_CALLS, MAX_CONCURRENT_DUELS, WINDOW_SEC, SlidingWindow
+from repocrew import coordinator
+from repocrew.limits import CONCURRENCY_RETRY_AFTER_SEC, DAILY_LLM_CALLS, DUEL_REQUESTS_PER_CLIENT, MAX_CONCURRENT_DUELS, WINDOW_SEC, SlidingWindow
 from repocrew.llm import LLM, Endpoint, LLMError
-from repocrew.models import ArchitectureMap, DuelApiRequest, DuelRequest, DuelResponse, DuelVerdict, FileRef, GraphEdge, GraphNode, RepoRef
+from repocrew.models import ArchitectureMap, AskApiRequest, DuelApiRequest, DuelRequest, DuelResponse, DuelVerdict, FileRef, GraphEdge, GraphNode, RepoRef, RunRequest
 from repocrew.validate import InvalidOutput, cited_paths
 from test_architect_auditor import FALLBACK, INJECTION, PRIMARY, free_port, sse
 
@@ -494,3 +495,72 @@ async def test_concurrent_requests_for_one_pair_share_one_run(world, flask_en, s
 	third = await service.request_duel(pair(), "1.1.1.1")
 	assert third.runId != first.runId
 	await service.drain()
+
+
+
+async def test_every_duel_request_is_admitted_even_when_nothing_needs_an_llm(world, flask_en, small_analysis):
+	"""B-V3-1: cached sides and a cached verdict cost no limit, yet each duel keeps a RunLog with both analyses."""
+	service, specialists = world
+	await seed(service, flask_en, small_analysis)
+	for _ in range(DUEL_REQUESTS_PER_CLIENT):
+		await finished(service, await service.request_duel(pair(), "203.0.113.7"))
+	refused = await service.request_duel(pair(), "203.0.113.7")
+	assert (refused.runId, refused.error) == (None, "client_rate_limited") and 0 < refused.retryAfterSec <= WINDOW_SEC
+	assert len(service.registry.runs) == DUEL_REQUESTS_PER_CLIENT
+	# Only the first verdict needed the LLM: the duel verdict window and the daily budget saw one call.
+	assert specialists.calls == {"auditor": 1} and len(service.limits.duels.hits["203.0.113.7"]) == 1 and service.limits.llm.spent == 1
+	assert (await service.request_duel(pair(), "198.51.100.4")).runId
+
+
+async def test_joining_a_duel_in_flight_is_not_counted(world, flask_en, small_analysis):
+	service, specialists = world
+	await seed(service, flask_en, small_analysis)
+	specialists.gate = asyncio.Event()
+	first = await service.request_duel(pair(), "203.0.113.7")
+	joined = [await service.request_duel(pair(), "203.0.113.7") for _ in range(5)]
+	assert {response.runId for response in joined} == {first.runId}
+	assert len(service.limits.duel_requests.hits["203.0.113.7"]) == 1
+	specialists.gate.set()
+	await service.drain()
+
+
+async def test_a_full_run_registry_refuses_new_runs_but_still_serves_caches(world, flask_en, small_analysis, flask_snapshot, monkeypatch):
+	service, specialists = world
+	await seed(service, flask_en, small_analysis)
+	service.cache.put_snapshot(flask_snapshot)
+	monkeypatch.setattr(coordinator, "MAX_ACTIVE_RUNS", 2)
+	for client in ("1.1.1.1", "2.2.2.2"):
+		await finished(service, await service.request_duel(pair(), client))
+	for refused in (
+		await service.request_duel(pair(), "3.3.3.3"),
+		await service.request_run(RunRequest(repo="pallets/flask", lang="zh"), "3.3.3.3"),
+		await service.request_ask(AskApiRequest(repo="pallets/flask", sha=flask_en.repo.commitSha, lang="en", agent="scout", question="Where?", history=[]), "3.3.3.3"),
+	):
+		assert (refused.runId, refused.error, refused.retryAfterSec) == (None, "client_rate_limited", CONCURRENCY_RETRY_AFTER_SEC)
+	cached = await service.request_run(RunRequest(repo="pallets/flask", lang="en"), "3.3.3.3")
+	assert cached.analysis == flask_en and len(service.registry.runs) == 2
+	assert service.limits.duel_requests.hits.get("3.3.3.3") is None and service.limits.active_cold_starts == 0
+
+
+async def test_the_duel_slot_comes_back_even_if_building_the_request_fails(world, flask_en, small_analysis, monkeypatch):
+	service, _ = world
+	await seed(service, flask_en, small_analysis)
+
+	def broken(**fields):
+		raise RuntimeError("cannot build the request")
+
+	monkeypatch.setattr(coordinator, "DuelRequest", broken)
+	events = await finished(service, await service.request_duel(pair(), "1.1.1.1"))
+	assert (events[-1].status, events[-1].error) == ("failed", "agent_timeout")
+	assert service.limits.active_duels == 0
+
+
+async def test_a_duel_of_two_very_long_repository_names_is_cached(world, flask_en, small_analysis):
+	service, specialists = world
+	long_a = flask_en.copy(update={"repo": flask_en.repo.copy(update={"owner": "o" * 39, "name": "r" * 100, "fullName": "o" * 39 + "/" + "r" * 100})})
+	long_b = small_analysis.copy(update={"repo": small_analysis.repo.copy(update={"owner": "p" * 39, "name": "s" * 100, "fullName": "p" * 39 + "/" + "s" * 100})})
+	await seed(service, long_a, long_b)
+	done = (await finished(service, await service.request_duel(pair(long_a.repo.fullName, long_b.repo.fullName), "1.1.1.1")))[-1].duel
+	assert done.status == "done" and service.cache.get_duel(long_a.repo, long_b.repo, "en")[0] == done.verdict
+	again = (await finished(service, await service.request_duel(pair(long_a.repo.fullName, long_b.repo.fullName), "1.1.1.1")))[-1].duel
+	assert again.verdict == done.verdict and specialists.calls == {"auditor": 1}
