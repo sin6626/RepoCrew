@@ -1,5 +1,6 @@
 import json
 import logging
+import time
 from urllib.parse import unquote
 
 import httpx
@@ -69,13 +70,55 @@ async def test_only_a_retry_may_fill_a_missing_audit(tmp_path, flask_analysis):
 	assert not await cache.put_analysis(partial, fills_audit=True)
 
 
+def at(analysis, sha: str, lang: str | None = None):
+	return analysis.copy(update={"repo": analysis.repo.copy(update={"commitSha": sha}), "lang": lang or analysis.lang})
+
+
 async def test_latest_points_at_the_newest_sha(tmp_path, flask_en):
 	cache = Cache(tmp_path)
 	await cache.put_analysis(flask_en)
-	newer = flask_en.copy(update={"repo": flask_en.repo.copy(update={"commitSha": "b" * 40})})
-	await cache.put_analysis(newer)
+	# A run always resolves HEAD (and caches it) before it writes the analysis of a new commit.
+	cache.put_head(REPO, "b" * 40)
+	await cache.put_analysis(at(flask_en, "b" * 40))
 	assert cache.get_latest(REPO, "en").repo.commitSha == "b" * 40
 	assert cache.get_any_latest(REPO, "ko").repo.commitSha == "b" * 40
+
+
+async def test_an_older_commit_never_pulls_latest_back(tmp_path, flask_en):
+	now = [time.time()]
+	cache = Cache(tmp_path, clock=lambda: now[0])
+	old, new = "a" * 40, "b" * 40
+	cache.put_head(REPO, new)
+	await cache.put_analysis(at(flask_en, new))
+	await cache.put_analysis(at(flask_en, new, "ja"))
+	# A shared link to the old commit in a new language: stored and reachable by its sha, the pointers stay on HEAD.
+	assert await cache.put_analysis(at(flask_en, old, "ja"))
+	assert await cache.put_analysis(at(flask_en, old, "ko"))
+	assert cache.get_analysis(REPO, old, "ja").repo.commitSha == old
+	assert cache.get_latest(REPO, "ja").repo.commitSha == new
+	assert cache.get_latest(REPO, "ko") is None
+	# Still true once the HEAD cache is too old to skip GitHub: the last HEAD seen is what counts.
+	now[0] += HEAD_TTL_SEC + 1
+	assert cache.get_head(REPO) is None
+	await cache.put_analysis(at(flask_en, old, "zh"))
+	assert cache.get_latest(REPO, "zh") is None and cache.get_latest(REPO, "en").repo.commitSha == new
+	# Without any HEAD on record, the first analysis in a language still gets a pointer, and no later one moves it.
+	other = RepoRef(owner="honojs", name="hono")
+	hono = flask_en.copy(update={"repo": flask_en.repo.copy(update={"owner": "honojs", "name": "hono", "fullName": "honojs/hono", "commitSha": old})})
+	await cache.put_analysis(hono)
+	await cache.put_analysis(hono.copy(update={"repo": hono.repo.copy(update={"commitSha": new})}))
+	assert cache.get_latest(other, "en").repo.commitSha == old
+
+
+def test_long_keys_get_a_hashed_file_name_that_atomic_writes_can_extend(tmp_path):
+	cache = Cache(tmp_path)
+	long_key = "duel:" + "o" * 39 + "/" + "r" * 100 + "@" + "a" * 40 + ":vs:" + "p" * 39 + "/" + "s" * 100 + "@" + "b" * 40 + ":en"
+	path = cache.path(long_key)
+	assert path.name.startswith("sha256-") and len(path.name) < 80
+	assert cache.path(long_key) == path and cache.path(long_key + "x") != path
+	assert cache.path("latest:pallets/flask:en").name == "latest%3Apallets%2Fflask%3Aen.json"
+	cache._write(long_key, {"ok": True})
+	assert cache._read(long_key) == {"ok": True}
 
 
 KV_VALUES = f"{CF_API}/accounts/acct/storage/kv/namespaces/ns/values/"

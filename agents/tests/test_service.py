@@ -339,3 +339,23 @@ async def test_known_shas_still_pass_the_guard(world):
 async def test_unknown_run_has_no_events(world):
 	service, _ = world
 	assert service.events("run_missing", -1) is None
+
+
+
+async def test_a_new_language_on_an_old_shared_commit_leaves_latest_on_head(world):
+	"""R3, the Advisor PoC: commit X has English only, HEAD moved to Y (English and Japanese), then X is asked in Japanese."""
+	service, _ = world
+	old, new = "a" * 40, "b" * 40
+	service.cache.put_head(REPO, old)
+	await service.request_run(run("en"), "1.1.1.1")
+	await settle(service)
+	service.cache.put_head(REPO, new)
+	for lang in ("en", "ja"):
+		await service.request_run(run(lang), "1.1.1.1")
+		await settle(service)
+	assert service.cache.get_latest(REPO, "ja").repo.commitSha == new
+	accepted = await service.request_run(run("ja", sha=old), "1.1.1.1")
+	await settle(service)
+	assert accepted.runId and service.cache.get_analysis(REPO, old, "ja") is not None
+	assert service.cache.get_latest(REPO, "ja").repo.commitSha == new
+	assert (await service.request_run(run("ja"), "1.1.1.1")).analysis.repo.commitSha == new

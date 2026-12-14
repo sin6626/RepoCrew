@@ -1,3 +1,4 @@
+import hashlib
 import json
 import logging
 import os
@@ -17,6 +18,8 @@ LANGS: tuple[Lang, ...] = ("en", "zh", "ja", "ko")
 CF_API = "https://api.cloudflare.com/client/v4"
 KV_ENV = ("CF_ACCOUNT_ID", "CF_KV_NAMESPACE_ID", "CF_KV_API_TOKEN")
 KV_TIMEOUT_SEC = 10
+# A file name, with room for the `.<name>.<uuid>.tmp` of an atomic write, stays far below the usual 255-byte limit.
+MAX_FILE_NAME_BYTES = 180
 LOGGER = logging.getLogger("repocrew.cache")
 
 
@@ -76,7 +79,11 @@ class Cache:
 		root.mkdir(parents=True, exist_ok=True)
 
 	def path(self, key: str) -> Path:
-		return self.root / f"{quote(key, safe='')}.json"
+		name = quote(key, safe="")  # ASCII only, so its length is its size in bytes
+		if len(name) > MAX_FILE_NAME_BYTES:
+			# Two long repository names in one duel key would overflow the file system's name limit (OSError 63).
+			name = "sha256-" + hashlib.sha256(key.encode()).hexdigest()
+		return self.root / f"{name}.json"
 
 	def _read(self, key: str):
 		path = self.path(key)
@@ -136,9 +143,15 @@ class Cache:
 		if not self.path(structure).is_file():
 			self._write(structure, analysis.baseLang)
 		latest = f"latest:{repo_key(repo)}:{lang}"
-		self._write(latest, key)
+		# `latest:` never moves back: only an analysis of the newest HEAD this Coordinator resolved (whatever its age) moves
+		# it, or the first analysis in this language when no HEAD is known. A new language on an older, shared link stays
+		# reachable by its sha but leaves the pointer alone.
+		head = self._read(f"head:{repo_key(repo)}")
+		moves = sha == head or (head is None and not self.path(latest).is_file())
+		if moves:
+			self._write(latest, key)
 		# At most two KV writes per run (free tier: 1000 writes a day). The pointer only moves once its target is there.
-		if self.kv and await self.kv.put(key, encode(value)):
+		if self.kv and await self.kv.put(key, encode(value)) and moves:
 			await self.kv.put(latest, key)
 		return True
 
