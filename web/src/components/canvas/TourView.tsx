@@ -1,6 +1,6 @@
 import { getViewportForBounds, ReactFlowProvider, useReactFlow } from "@xyflow/react";
 import { motion, useReducedMotion } from "motion/react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAsk } from "../../lib/ask";
 import { buildGraph, NODE_HEIGHT, NODE_WIDTH } from "../../lib/graph";
 import type { Lang } from "../../lib/i18n";
@@ -17,20 +17,9 @@ import { Revisions } from "../revisions/Revisions";
 import { TitleBlock } from "../titleblock/TitleBlock";
 import { DetailCallout } from "../tour/DetailCallout";
 import { TourPanel } from "../tour/TourPanel";
+import { useCompact } from "../ui/use-compact";
 import { DrawingCanvas, MIN_ZOOM } from "./DrawingCanvas";
 import { DrawingHeader } from "./DrawingHeader";
-
-const COMPACT = "(max-width: 639px)";
-function useCompact(): boolean {
-	return useSyncExternalStore(
-		(listener) => {
-			const query = matchMedia(COMPACT);
-			query.addEventListener("change", listener);
-			return () => query.removeEventListener("change", listener);
-		},
-		() => matchMedia(COMPACT).matches,
-	);
-}
 
 const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);

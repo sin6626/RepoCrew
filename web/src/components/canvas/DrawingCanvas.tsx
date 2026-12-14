@@ -35,13 +35,15 @@ export interface DrawingCanvasProps {
 	controlsClassName?: string;
 	/** A live run is on screen and motion is allowed: the v2 signature motion may play (P7). */
 	live: boolean;
+	/** Lowest zoom for fitting and zooming out; a half-width duel drawing needs less than the full page. */
+	minZoom?: number;
 }
 
 /**
  * The drawing (TechStack 6.4): one theme source through `forceColorMode`, two grid layers, zoom 0.25 to 2. Positions
  * come from graph.ts and never depend on text, so a theme or language switch leaves the viewport where it is.
  */
-export function DrawingCanvas({ graph, repo, lang, theme, focus, selectedId, onSelect, fitViewOptions, marks, controlsHidden = false, controlsClassName = "", live }: DrawingCanvasProps) {
+export function DrawingCanvas({ graph, repo, lang, theme, focus, selectedId, onSelect, fitViewOptions, marks, controlsHidden = false, controlsClassName = "", live, minZoom = MIN_ZOOM }: DrawingCanvasProps) {
 	const flow = useReactFlow();
 	// The drawing mounts once per structure (TourView keys it), so this is its one inking: it starts now if the drawing
 	// first appears in a live run, and never otherwise. Edges and clouds keep no other memory of having been drawn.
@@ -108,7 +110,7 @@ export function DrawingCanvas({ graph, repo, lang, theme, focus, selectedId, onS
 				onPaneClick={() => onSelect(null)}
 				fitView
 				fitViewOptions={fitViewOptions}
-				minZoom={MIN_ZOOM}
+				minZoom={minZoom}
 				maxZoom={MAX_ZOOM}
 				nodesDraggable={false}
 				nodesConnectable={false}
@@ -128,7 +130,7 @@ export function DrawingCanvas({ graph, repo, lang, theme, focus, selectedId, onS
 				<ArrowMarkers />
 				<Background id="grid-minor" className="rc-grid-minor" variant={BackgroundVariant.Lines} gap={24} />
 				<Background id="grid-major" className="rc-grid-major" variant={BackgroundVariant.Lines} gap={120} />
-				{!controlsHidden && <CanvasControls lang={lang} fitViewOptions={fitViewOptions} className={controlsClassName} />}
+				{!controlsHidden && <CanvasControls lang={lang} fitViewOptions={fitViewOptions} className={controlsClassName} minZoom={minZoom} />}
 			</ReactFlow>
 		</div>
 	);
@@ -138,7 +140,7 @@ const CONTROL =
 	"relative grid size-8 place-items-center rounded-xs border border-control-border bg-sheet text-ink-1 transition-[background-color] hover:bg-paper after:absolute after:-inset-1.5 disabled:text-ink-3";
 
 /** Railway-style column of small square controls, pinned to the canvas edge so nothing pushes them (6.6, V1-03). */
-function CanvasControls({ lang, fitViewOptions, className }: { lang: Lang; fitViewOptions: FitViewOptions; className: string }) {
+function CanvasControls({ lang, fitViewOptions, className, minZoom }: { lang: Lang; fitViewOptions: FitViewOptions; className: string; minZoom: number }) {
 	const flow = useReactFlow();
 	const zoom = useViewportStore((store) => store.transform[2]);
 	const reduced = typeof window !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -151,7 +153,7 @@ function CanvasControls({ lang, fitViewOptions, className }: { lang: Lang; fitVi
 				</button>
 			</Tooltip>
 			<Tooltip label={t("drawing.zoomOut", {}, lang)} side="right">
-				<button type="button" aria-label={t("drawing.zoomOut", {}, lang)} disabled={zoom <= MIN_ZOOM} onClick={() => void flow.zoomOut({ duration })} className={CONTROL}>
+				<button type="button" aria-label={t("drawing.zoomOut", {}, lang)} disabled={zoom <= minZoom} onClick={() => void flow.zoomOut({ duration })} className={CONTROL}>
 					<Minus aria-hidden className="size-4" />
 				</button>
 			</Tooltip>

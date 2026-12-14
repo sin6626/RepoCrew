@@ -8,6 +8,8 @@ import { useRepoRun } from "./lib/run";
 // The drawing (React Flow, dagre) loads only for /tour. The home page fetches it once idle, so a preset opens at once.
 const loadTour = () => import("./components/canvas/TourView");
 const TourView = lazy(loadTour);
+// Repo Duel (PRD V3-01) loads only on /duel; it shares the drawing code with /tour.
+const DuelView = lazy(() => import("./components/duel/DuelView"));
 
 export default function App() {
 	const lang = useLang();
@@ -31,7 +33,7 @@ export default function App() {
 
 	return (
 		<>
-			<TopBar lang={lang} onLang={switchLang} />
+			<TopBar lang={lang} onLang={switchLang} duel={route.name === "duel"} />
 			{tour ? (
 				<Suspense
 					fallback={
@@ -44,20 +46,16 @@ export default function App() {
 					<TourView key={`${tour.owner}/${tour.repo}`} owner={tour.owner} repo={tour.repo} run={run} lang={lang} treeRef={treeRef} />
 				</Suspense>
 			) : route.name === "duel" ? (
-				// PRD V3-01: V3-U1 draws Repo Duel here from useRepoDuel (web/src/lib/duel.ts); until then only the route exists.
-				<main className="paper-grid min-h-[calc(100dvh-48px)] px-4 pt-24 sm:px-6">
-					<h1 className="text-20 font-semibold text-ink-1">Repo Duel</h1>
-					{route.pair && (
-						<ul className="mt-2 font-mono text-14 text-ink-3">
-							<li>
-								{route.pair.a.owner}/{route.pair.a.repo}
-							</li>
-							<li>
-								{route.pair.b.owner}/{route.pair.b.repo}
-							</li>
-						</ul>
-					)}
-				</main>
+				<Suspense
+					fallback={
+						<main aria-busy="true" className="paper-grid min-h-[calc(100dvh-48px)]">
+							<span className="sr-only">{t("drawing.loading", {}, lang)}</span>
+						</main>
+					}
+				>
+					{/* On a duel route a language switch keeps the path and only changes ?lang= (setLang's replaceState). */}
+					<DuelView pair={route.pair} lang={lang} />
+				</Suspense>
 			) : route.name === "home" ? (
 				<Home
 					lang={lang}

@@ -2,28 +2,45 @@ import { Select } from "@base-ui/react/select";
 import { Check, ChevronDown, Languages, Moon, Sun } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { LANGS, t, type Lang } from "../lib/i18n";
-import { homeHref, navigate } from "../lib/route";
+import { duelHref, homeHref, navigate } from "../lib/route";
 import { setTheme, useTheme } from "../theme/theme";
 import { Tooltip } from "./ui/tooltip";
 
 const PRESS = { type: "spring", visualDuration: 0.16, bounce: 0 } as const;
 
-/** Both switchers sit flush right at fixed widths (112px + 32px), so no language or theme can move them. */
-export function TopBar({ lang, onLang }: { lang: Lang; onLang: (next: Lang) => void }) {
+/**
+ * Both switchers sit flush right at fixed widths (112px + 32px), so no language or theme can move them. The site's
+ * sections (Repo Duel) sit left, after the home link; the current one is underlined like a drawing tab.
+ */
+export function TopBar({ lang, onLang, duel }: { lang: Lang; onLang: (next: Lang) => void; duel: boolean }) {
 	return (
 		// The hairline is an inset shadow, not a border, so the 48px bar centers 32px controls on whole pixels.
 		<header className="sticky top-0 z-20 flex h-12 items-center justify-between bg-paper px-4 shadow-[inset_0_-1px_0_var(--hairline)] sm:px-6">
-			<a
-				href={homeHref(lang)}
-				aria-label={t("topbar.home", {}, lang)}
-				onClick={(event) => {
-					event.preventDefault();
-					navigate(homeHref(lang));
-				}}
-				className="relative font-mono text-14 font-medium text-ink-1 after:absolute after:-inset-y-3 after:-inset-x-2"
-			>
-				RepoCrew
-			</a>
+			<nav aria-label={t("topbar.sections", {}, lang)} className="flex h-full items-center gap-6 max-sm:gap-4">
+				<a
+					href={homeHref(lang)}
+					aria-label={t("topbar.home", {}, lang)}
+					onClick={(event) => {
+						event.preventDefault();
+						navigate(homeHref(lang));
+					}}
+					className="relative font-mono text-14 font-medium text-ink-1 after:absolute after:-inset-y-3 after:-inset-x-2"
+				>
+					RepoCrew
+				</a>
+				<a
+					href={duelHref(null, lang)}
+					aria-current={duel ? "page" : undefined}
+					onClick={(event) => {
+						if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+						event.preventDefault();
+						navigate(duelHref(null, lang));
+					}}
+					className="flex h-full items-center px-1 text-14 whitespace-nowrap text-ink-2 transition-[color] hover:text-ink-1 aria-[current=page]:text-ink-1 aria-[current=page]:shadow-[inset_0_-2px_0_var(--ink-1)]"
+				>
+					{t("nav.duel", {}, lang)}
+				</a>
+			</nav>
 			<div className="flex items-center gap-3">
 				<LanguageSwitcher lang={lang} onLang={onLang} />
 				<ThemeToggle lang={lang} />
