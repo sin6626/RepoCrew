@@ -25,6 +25,16 @@
 			html[data-theme="dark"] { background: #0E2136; }
 		</style>
 		<title>RepoCrew</title>
+		<!-- Defaults for the home page and /duel. /tour/* replaces description, og:title, og:description, twitter:title and
+		     twitter:description per repository and language (functions/tour), removing these first, so each stays single. -->
+		<meta name="description" content="Hire a crew of Fetch.ai agents to map any public GitHub repository: an interactive system map, a 5-step guided tour and a code review that cites real files, in English, Chinese, Japanese and Korean." />
+		<meta property="og:type" content="website" />
+		<meta property="og:title" content="RepoCrew: map any GitHub repository with a crew of AI agents" />
+		<meta property="og:description" content="Hire a crew of Fetch.ai agents to map any public GitHub repository: an interactive system map, a 5-step guided tour and a code review that cites real files, in English, Chinese, Japanese and Korean." />
+		<meta name="twitter:card" content="summary" />
+		<meta name="twitter:title" content="RepoCrew: map any GitHub repository with a crew of AI agents" />
+		<meta name="twitter:description" content="Hire a crew of Fetch.ai agents to map any public GitHub repository: an interactive system map, a 5-step guided tour and a code review that cites real files, in English, Chinese, Japanese and Korean." />
+		<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%230E2136'/><path d='M10 11h12M10 11l6 11M22 11l-6 11' stroke='%23A9C4DC' stroke-width='1.6'/><rect x='6' y='7' width='8' height='8' rx='1.5' fill='%23F4F2EC'/><rect x='18' y='7' width='8' height='8' rx='1.5' fill='%23F4F2EC'/><rect x='12' y='18' width='8' height='8' rx='1.5' fill='%237CC6E0'/></svg>" />
 	</head>
 	<body>
 		<div id="root"></div>
