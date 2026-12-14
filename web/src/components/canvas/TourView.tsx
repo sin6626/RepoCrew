@@ -258,6 +258,8 @@ function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: 
 							fitViewOptions={fitViewOptions}
 							marks={marks}
 							controlsHidden={tour.active || sheetOpen || (compact && titleOpen)}
+							// P7: the inking, the ink dots and the clouds only for a run this page follows, never with reduced motion.
+							live={run.isLive && !(still ?? reducedMotion())}
 							controlsClassName="max-sm:!mb-[72px]"
 						/>
 					</motion.div>

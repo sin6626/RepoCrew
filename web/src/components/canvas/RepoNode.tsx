@@ -1,10 +1,14 @@
 import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
 import { Check } from "lucide-react";
+import { useState, type CSSProperties } from "react";
 import type { RepoNodeData } from "../../lib/graph";
 import { t, type Lang } from "../../lib/i18n";
 
-/** `marks` are the △ numbers of the risks on this node; they draw its revision cloud (6.6). */
-export type CanvasNodeData = RepoNodeData & { lang: Lang; dim: boolean; marks: number[] | null };
+/**
+ * `marks` are the △ numbers of the risks on this node; they draw its revision cloud (6.6). `live`: a live run is on
+ * screen and motion is allowed (P7). `cloudsFrom`: when the drawing's first inking ends (`performance.now()` time).
+ */
+export type CanvasNodeData = RepoNodeData & { lang: Lang; dim: boolean; marks: number[] | null; live: boolean; cloudsFrom: number };
 export type CanvasNode = Node<CanvasNodeData, "repo">;
 
 // Handles only anchor the left-to-right edges; nothing on the drawing is connectable.
@@ -21,13 +25,48 @@ function cloudPath(width: number, height: number, scallop: number): string {
 	return `M0,0${run(across, dx, 0, dx / 2)}${run(down, 0, dy, dy / 2)}${run(across, -dx, 0, dx / 2)}${run(down, 0, -dy, dy / 2)}Z`;
 }
 const CLOUD = cloudPath(240 + CLOUD_PAD * 2, 88 + CLOUD_PAD * 2, 20);
+const CLOUD_MS = 480;
+const CLOUD_STAGGER = 180;
+
+/**
+ * The red revision cloud and its △ tags. One that appears in a live run (P7) is drawn once, scallop by scallop, after
+ * the edges are inked and one after another in revision-table order, and its tags come in when the pen closes it.
+ * Clouds of a replay, or already on screen, are simply there.
+ */
+function RevisionCloud({ marks, dim, live, cloudsFrom }: { marks: number[]; dim: boolean; live: boolean; cloudsFrom: number }) {
+	const [delay] = useState(() => (live ? Math.max(0, cloudsFrom - performance.now()) + (marks[0] - 1) * CLOUD_STAGGER : null));
+	const [drawing, setDrawing] = useState(delay !== null);
+	if (drawing && !live) setDrawing(false);
+	return (
+		<>
+			<svg aria-hidden className="pointer-events-none absolute overflow-visible" style={{ left: -CLOUD_PAD - 1, top: -CLOUD_PAD - 1 }} width={240 + CLOUD_PAD * 2} height={88 + CLOUD_PAD * 2}>
+				<path
+					d={CLOUD}
+					fill="none"
+					className={`${dim ? "stroke-construction" : "stroke-pen-auditor"} ${drawing ? "rc-draw" : ""}`}
+					strokeWidth={1.25}
+					vectorEffect="non-scaling-stroke"
+					pathLength={drawing ? 1 : undefined}
+					onAnimationEnd={() => setDrawing(false)}
+					style={drawing ? ({ "--rc-draw-ms": `${CLOUD_MS}ms`, "--rc-draw-delay": `${delay}ms` } as CSSProperties) : undefined}
+				/>
+			</svg>
+			<span
+				className={`absolute -top-7 -left-2 bg-paper px-0.5 font-mono text-11 leading-4 tabular-nums ${dim ? "text-construction" : "text-pen-auditor"} ${delay !== null ? "rc-appear" : ""}`}
+				style={delay !== null ? ({ "--rc-draw-delay": `${delay + CLOUD_MS}ms` } as CSSProperties) : undefined}
+			>
+				{marks.map((mark) => `△${mark}`).join(" ")}
+			</span>
+		</>
+	);
+}
 
 /**
  * TechStack 6.6 node card: a fixed 240x88 sheet, so the four languages never change the layout. A dimmed node is a
  * dashed construction outline with ink-3 text, not a faded card.
  */
 export function RepoNode({ data, selected }: NodeProps<CanvasNode>) {
-	const { node, badges, lang, dim, marks } = data;
+	const { node, badges, lang, dim, marks, live, cloudsFrom } = data;
 	const files = node.files.length === 1 ? t("drawing.filesOne", {}, lang) : t("drawing.files", { n: node.files.length }, lang);
 	return (
 		<div
@@ -36,15 +75,7 @@ export function RepoNode({ data, selected }: NodeProps<CanvasNode>) {
 			} ${selected ? "shadow-[0_0_0_1px_var(--ink-1)] dark:border-ink-1" : ""}`}
 		>
 			<Handle type="target" position={Position.Left} isConnectable={false} className={HANDLE} />
-			{marks && (
-				// Static in v1 (the drawing animation is v2). Tags carry the revision table's numbers.
-				<>
-					<svg aria-hidden className="pointer-events-none absolute overflow-visible" style={{ left: -CLOUD_PAD - 1, top: -CLOUD_PAD - 1 }} width={240 + CLOUD_PAD * 2} height={88 + CLOUD_PAD * 2}>
-						<path d={CLOUD} fill="none" className={dim ? "stroke-construction" : "stroke-pen-auditor"} strokeWidth={1.25} vectorEffect="non-scaling-stroke" />
-					</svg>
-					<span className={`absolute -top-7 -left-2 bg-paper px-0.5 font-mono text-11 leading-4 tabular-nums ${dim ? "text-construction" : "text-pen-auditor"}`}>{marks.map((mark) => `△${mark}`).join(" ")}</span>
-				</>
-			)}
+			{marks && <RevisionCloud marks={marks} dim={dim} live={live} cloudsFrom={cloudsFrom} />}
 			<div className="flex h-4 items-center justify-between font-mono text-11 tabular-nums">
 				<span className={`rounded-xs border px-1 leading-[14px] tracking-label ${dim ? "border-construction" : "border-hairline text-ink-2"}`}>{t(`drawing.kind.${node.kind}`, {}, lang)}</span>
 				<span className="text-ink-3">{files}</span>

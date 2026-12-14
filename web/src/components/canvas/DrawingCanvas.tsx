@@ -1,6 +1,6 @@
 import { Background, BackgroundVariant, Panel, ReactFlow, useReactFlow, useViewportStore, type FitViewOptions, type NodeChangeset } from "@xyflow/react";
 import { Maximize, Minus, Plus } from "lucide-react";
-import { useMemo, type KeyboardEvent } from "react";
+import { useMemo, useState, type KeyboardEvent } from "react";
 import type { Neighborhood, RepoGraph } from "../../lib/graph";
 import { t, type Lang } from "../../lib/i18n";
 import type { Theme } from "../../theme/theme";
@@ -12,6 +12,9 @@ const NODE_TYPES = { repo: RepoNode };
 const EDGE_TYPES = { repo: RepoEdge };
 export const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 2;
+// 6.6: Architect's edges are inked within 600ms in all: 360ms each (tokens.css `.rc-draw`), started left to right over 240ms.
+const EDGE_DRAW_MS = 360;
+const EDGE_SPREAD_MS = 240;
 
 export type Focus = Pick<Neighborhood, "nodeIds" | "edgeIds">;
 
@@ -31,22 +34,32 @@ export interface DrawingCanvasProps {
 	controlsHidden?: boolean;
 	/** Bottom offset of the zoom controls, so they clear the title block's mobile row. */
 	controlsClassName?: string;
+	/** A live run is on screen and motion is allowed: the v2 signature motion may play (P7). */
+	live: boolean;
 }
 
 /**
  * The drawing (TechStack 6.4): one theme source through `forceColorMode`, two grid layers, zoom 0.25 to 2. Positions
  * come from graph.ts and never depend on text, so a theme or language switch leaves the viewport where it is.
  */
-export function DrawingCanvas({ graph, repo, lang, theme, focus, selectedId, onSelect, fitViewOptions, marks, controlsHidden = false, controlsClassName = "" }: DrawingCanvasProps) {
+export function DrawingCanvas({ graph, repo, lang, theme, focus, selectedId, onSelect, fitViewOptions, marks, controlsHidden = false, controlsClassName = "", live }: DrawingCanvasProps) {
+	// The drawing mounts once per structure, so this is when its first inking ends; clouds wait for it.
+	const [cloudsFrom] = useState(() => performance.now() + EDGE_DRAW_MS + EDGE_SPREAD_MS);
+	// The order edges are inked in: by where they start, then where they end, so the pen works left to right.
+	const drawOrder = useMemo(() => {
+		const x = new Map(graph.nodes.map((node) => [node.id, node.position.x]));
+		const sorted = [...graph.edges].sort((a, b) => x.get(a.source)! - x.get(b.source)! || x.get(a.target)! - x.get(b.target)!);
+		return new Map(sorted.map((edge, index) => [edge.id, (index * EDGE_SPREAD_MS) / Math.max(sorted.length - 1, 1)]));
+	}, [graph]);
 	const nodes = useMemo<CanvasNode[]>(
 		() =>
 			graph.nodes.map((node) => ({
 				...node,
 				selected: node.id === selectedId,
 				ariaLabel: `${node.data.node.label}, ${t(`drawing.kind.${node.data.node.kind}`, {}, lang)}`,
-				data: { ...node.data, lang, dim: focus ? !focus.nodeIds.has(node.id) : false, marks: marks?.get(node.id) ?? null },
+				data: { ...node.data, lang, dim: focus ? !focus.nodeIds.has(node.id) : false, marks: marks?.get(node.id) ?? null, live, cloudsFrom },
 			})),
-		[graph, selectedId, focus, lang, marks],
+		[graph, selectedId, focus, lang, marks, live, cloudsFrom],
 	);
 	const edges = useMemo<CanvasEdge[]>(() => {
 		const seen = new Map<string, number>();
@@ -54,9 +67,10 @@ export function DrawingCanvas({ graph, repo, lang, theme, focus, selectedId, onS
 			const pair = [edge.source, edge.target].sort().join(" ");
 			const slot = seen.get(pair) ?? 0;
 			seen.set(pair, slot + 1);
-			return { ...edge, data: { edge: edge.data!.edge, slot, state: focus ? (focus.edgeIds.has(edge.id) ? "focus" : "dim") : "normal" } };
+			const state = focus ? (focus.edgeIds.has(edge.id) ? "focus" : "dim") : "normal";
+			return { ...edge, data: { edge: edge.data!.edge, slot, state, live, drawDelay: drawOrder.get(edge.id) ?? 0 } };
 		});
-	}, [graph, focus]);
+	}, [graph, focus, live, drawOrder]);
 
 	// Mouse clicks and keyboard Enter/Space on a focused node both arrive as a `select` change.
 	function onNodesChange(changes: NodeChangeset<CanvasNode>) {

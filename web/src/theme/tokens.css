@@ -250,6 +250,58 @@
 	--xy-background-pattern-lines-color: var(--grid-major);
 }
 
+/*
+ * v2 signature motion (6.6, PRD P7). Components add these classes only while a live run is on screen and motion is
+ * allowed, so a replay never has them. Inked paths use pathLength="1".
+ */
+@keyframes rc-draw {
+	from {
+		stroke-dashoffset: 1;
+	}
+}
+.rc-draw {
+	stroke-dasharray: 1;
+	animation: rc-draw var(--rc-draw-ms, 360ms) cubic-bezier(0.65, 0, 0.35, 1) var(--rc-draw-delay, 0ms) backwards;
+}
+@keyframes rc-appear {
+	from {
+		opacity: 0;
+	}
+}
+.rc-appear {
+	animation: rc-appear 200ms ease-out var(--rc-draw-delay, 0ms) backwards;
+}
+/* A 3px ink dot (a zero-length round-capped line, so its size holds at any zoom) carried along the edge's own path. */
+@keyframes rc-flow {
+	from {
+		offset-distance: 0%;
+	}
+	to {
+		offset-distance: 100%;
+	}
+}
+.rc-flow {
+	fill: none;
+	stroke: var(--ink-1);
+	stroke-width: 3;
+	stroke-linecap: round;
+	vector-effect: non-scaling-stroke;
+	offset-rotate: 0deg;
+	pointer-events: none;
+	animation: rc-flow 4s linear infinite;
+}
+/* Reduced motion switched on mid-stroke: finish at once (the end event hands the edge its arrowhead), dots gone. */
+@media (prefers-reduced-motion: reduce) {
+	.rc-draw,
+	.rc-appear {
+		animation-duration: 1ms;
+		animation-delay: 0s;
+	}
+	.rc-flow {
+		display: none;
+	}
+}
+
 /* 6.3: every token span carries both colors; the theme switch is pure CSS, never a re-highlight. */
 [data-theme="light"] .shiki,
 [data-theme="light"] .shiki span {

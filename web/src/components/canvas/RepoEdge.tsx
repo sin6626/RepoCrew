@@ -1,26 +1,61 @@
 import { BaseEdge, EdgeLabelRenderer, getBezierPath, useViewportStore, type Edge, type EdgeProps } from "@xyflow/react";
+import { useState, type CSSProperties } from "react";
 import type { RepoEdgeData } from "../../lib/graph";
 
 export type EdgeState = "normal" | "focus" | "dim";
-/** `slot` stacks the labels of edges that join the same two nodes, which would otherwise share one midpoint. */
-export type CanvasEdge = Edge<RepoEdgeData & { state: EdgeState; slot: number }, "repo">;
+/**
+ * `slot` stacks the labels of edges that join the same two nodes, which would otherwise share one midpoint. `live`:
+ * a live run is on screen and motion is allowed (P7); `drawDelay` is this edge's turn in the drawing's first inking.
+ */
+export type CanvasEdge = Edge<RepoEdgeData & { state: EdgeState; slot: number; live: boolean; drawDelay: number }, "repo">;
 
 const STROKE: Record<EdgeState, string> = { normal: "var(--edge)", focus: "var(--ink-1)", dim: "var(--construction)" };
 // Level of detail: labels appear at their own size from 90% zoom up, where they are readable and have room.
 // At fit zoom (about 0.5) a hub's dozen labels would only be noise; focus shows its edges in ink instead.
 const LABEL_ZOOM = 0.9;
+// v2 ink dots (6.6): one per edge, three on a focus edge, none on construction lines; about 80 drawing units a second.
+const DOTS: Record<EdgeState, number> = { normal: 1, focus: 3, dim: 0 };
+const DOT_SPEED = 80;
 
-/** Ink line with a narrow solid arrowhead; its label sits on paper and breaks the line (6.6). The pen width holds at any zoom. */
+/**
+ * Ink line with a narrow solid arrowhead; its label sits on paper and breaks the line (6.6). The pen width holds at any zoom.
+ * Only in a live run (P7, never with reduced motion): an edge that first appears then is inked once along its length
+ * and gets its arrowhead when the pen arrives, and ink dots then run along it toward the dependency. A replay, or an
+ * edge already on screen when a run goes live, is never redrawn.
+ */
 export function RepoEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data, label }: EdgeProps<CanvasEdge>) {
 	const state = data?.state ?? "normal";
+	const live = data?.live ?? false;
+	const [drawing, setDrawing] = useState(live);
+	// Motion turned off mid-stroke (reduced motion, or the page left the live run): the line is simply there.
+	if (drawing && !live) setDrawing(false);
 	// A boolean slice: panning and zooming re-render an edge only when it crosses the threshold.
 	const readable = useViewportStore((store) => store.transform[2] >= LABEL_ZOOM);
 	// Curves, not orthogonal steps: with up to 24 edges, shared horizontal runs make step routing unreadable.
 	const [path, labelX, labelY] = getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition });
 	const showLabel = Boolean(label) && readable && state !== "dim";
+	const dots = live && !drawing ? DOTS[state] : 0;
+	// The same pace on short and long edges: the chord stands in for the curve's length.
+	const seconds = Math.max(2, Math.hypot(targetX - sourceX, targetY - sourceY) / DOT_SPEED);
 	return (
 		<>
-			<BaseEdge id={id} path={path} markerEnd={`url(#rc-arrow-${state})`} style={{ stroke: STROKE[state], strokeWidth: state === "focus" ? 1.5 : 1.25, vectorEffect: "non-scaling-stroke" }} />
+			<BaseEdge
+				id={id}
+				path={path}
+				markerEnd={drawing ? undefined : `url(#rc-arrow-${state})`}
+				pathLength={drawing ? 1 : undefined}
+				className={drawing ? "rc-draw" : undefined}
+				onAnimationEnd={() => setDrawing(false)}
+				style={{ stroke: STROKE[state], strokeWidth: state === "focus" ? 1.5 : 1.25, vectorEffect: "non-scaling-stroke", ...(drawing && ({ "--rc-draw-delay": `${data?.drawDelay ?? 0}ms` } as CSSProperties)) }}
+			/>
+			{Array.from({ length: dots }, (_, index) => (
+				<path
+					key={index}
+					d="M0,0 h0.01"
+					className="rc-flow"
+					style={{ offsetPath: `path("${path}")`, animationDuration: `${seconds}s`, animationDelay: `${(-seconds * index) / dots}s` }}
+				/>
+			))}
 			{showLabel && <EdgeLabel x={labelX} y={labelY} slot={data?.slot ?? 0} text={String(label)} />}
 		</>
 	);
