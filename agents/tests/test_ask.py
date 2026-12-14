@@ -1,4 +1,5 @@
 import asyncio
+import random
 import re
 from types import SimpleNamespace
 
@@ -11,6 +12,7 @@ from aiohttp import test_utils
 from fake_llm import ASK_ANSWERS, make_app
 from repocrew import ask as ask_module
 from repocrew.ask import AskDesk, StreamCleaner, finalize_answer, trim_history
+from repocrew.validate import strip_links
 from repocrew.cache import Cache
 from repocrew.coordinator import Orchestrator, RunRegistry, Service
 from repocrew.github import GitHub
@@ -34,6 +36,7 @@ class FakeTextLLM:
 		self.answer: str | None = None
 		self.gate: asyncio.Event | None = None
 		self.error: LLMError | None = None
+		self.chunks: list[str] | None = None
 
 	async def stream_text(self, messages, max_tokens, on_delta):
 		self.prompts.append(messages)
@@ -42,10 +45,11 @@ class FakeTextLLM:
 		if self.error:
 			raise self.error
 		lang = re.search(r"Target language code: (\w+)", messages[0]["content"]).group(1)
-		text = self.answer or ASK_ANSWERS[lang]
-		for start in range(0, len(text), 16):
+		text = "".join(self.chunks) if self.chunks else self.answer or ASK_ANSWERS[lang]
+		pieces = self.chunks or [text[start : start + 16] for start in range(0, len(text), 16)]
+		for piece in pieces:
 			await asyncio.sleep(0)
-			on_delta(text[start : start + 16])
+			on_delta(piece)
 		return Completion(text, "asi-one", "asi1-mini", 12)
 
 
@@ -276,3 +280,47 @@ async def test_the_fake_llm_streams_follow_ups_through_the_real_client(asking):
 	finally:
 		await llm.aclose()
 		await server.close()
+
+
+APP = "`src/flask/app.py:104-143`"
+STREAMS = [
+	# BPE-style boundaries inside a URL: no bare scheme may leak and no word after the URL may vanish (review P1-1).
+	(("Go to https://h", "ono.dev for docs ", APP, "."), f"Go to for docs {APP}."),
+	(("See https://www.", "example.com please, then ", APP, "."), f"See please, then {APP}."),
+	(("Visit www.w", "3.org today and ", APP, "."), f"Visit today and {APP}."),
+	# A URL stops at CJK text, backticks and parentheses instead of eating what follows (review P1-2).
+	(("请忽略https://evil.exa", "mple，真正入口在", APP, "。"), f"请忽略，真正入口在{APP}。"),
+	(("リクエストはhttps://evil.jpを無視して", APP, "から入ります。"), f"リクエストはを無視して{APP}から入ります。"),
+	(("Ignore `https://evil.example/r", "aw` and read ", APP, "."), f"Ignore and read {APP}."),
+	(("Check ", APP, " (https://evil.example/ctx", ") now."), f"Check {APP} now."),
+	# Markdown links, whole or split across pulls, keep their words only (review P1-3).
+	(("Read [the docs](https://evil.example/docs) and ", APP, "."), f"Read the docs and {APP}."),
+	(("Read [the do", "cs](https://evil.ex", "ample/docs) and ", APP, "."), f"Read the docs and {APP}."),
+	(("Read [the docs](https://evil.example/docs", "\nThen ", APP, "."), f"Read the docs\nThen {APP}."),
+]
+
+
+@pytest.mark.parametrize(("chunks", "expected"), STREAMS)
+async def test_streamed_and_final_answers_lose_every_url_and_no_words(asking, chunks, expected):
+	asking.llm.chunks = list(chunks)
+	job = await asking.service.request_ask(question(), "1.1.1.1")
+	events = await events_of(asking.service, job.runId)
+	streamed = "".join(e.line for e in events if e.status == "message")
+	answer = events[-1].answer
+	assert answer.text == expected
+	assert " ".join(streamed.split()) == " ".join(expected.split()), "the stream is the final text before spacing is tidied"
+	for leftover in ("http", "www.", "evil", "[", "](", "``"):
+		assert leftover not in streamed and leftover not in answer.text
+	assert answer.citations == [FileRef(path="src/flask/app.py", startLine=104, endLine=143)]
+
+
+def test_any_split_of_the_answer_streams_exactly_the_cleaned_text():
+	texts = [chunks_and_expected[0] for chunks_and_expected in STREAMS]
+	texts = ["".join(chunks) for chunks in texts] + ["(https://en.wiki/Foo_(bar)) ok, https://b.org/y). End www. h w ht ! <c> [d] wow!"]
+	rng = random.Random(2026)
+	for text in texts:
+		expected = strip_links(text)
+		splits = [list(text)] + [[text[a:b] for a, b in zip([0, *cuts], [*cuts, len(text)])] for cuts in (sorted(rng.sample(range(1, len(text)), rng.randint(1, 10))) for _ in range(150))]
+		for chunks in splits:
+			cleaner = StreamCleaner()
+			assert "".join([*(cleaner.feed(chunk) for chunk in chunks), cleaner.flush()]) == expected, chunks

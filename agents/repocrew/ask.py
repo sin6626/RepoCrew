@@ -39,7 +39,7 @@ from repocrew.models import (
 	RepoSnapshot,
 	StageName,
 )
-from repocrew.validate import sanitize_text
+from repocrew.validate import LINK_LABEL_MAX, LINK_TARGET_MAX, MARKDOWN_LINK, URL_CHARS, URL_START, sanitize_text, strip_links
 
 if TYPE_CHECKING:
 	from repocrew.coordinator import RunLog, RunRegistry
@@ -58,9 +58,11 @@ SESSION_TTL_SEC = 300.0
 LOGGER = logging.getLogger("repocrew.ask")
 
 _SHA = re.compile(r"[0-9a-f]{40}")
-_URL = re.compile(r"(?:https?://|www\.)\S+", re.IGNORECASE)
 _URL_PREFIXES = ("https://", "http://", "www.")
-_MARKDOWN_LINK = re.compile(r"\[([^\]\n]*)\]\([^)\n]*\)")
+# Text from here to the end may still become a URL, or a Markdown link, so the stream holds it back.
+_OPEN_URL = re.compile(rf"{URL_START}{URL_CHARS}*\Z", re.IGNORECASE)
+_OPEN_LINK = re.compile(rf"!?\[[^\]\n]{{0,{LINK_LABEL_MAX}}}(?:\](?:\([^)\n]{{0,{LINK_TARGET_MAX}}})?)?\Z")
+_URL_WRAPPERS = "`(<"
 _CODE_SPAN = re.compile(r"`([^`\n]+)`")
 _REF = re.compile(r"(?P<path>[^\s`:#]+?)(?:(?::|#L)(?P<start>\d+)(?:-L?(?P<end>\d+))?)?")
 
@@ -93,7 +95,7 @@ def trim_history(history: list[AskTurn]) -> list[AskTurn]:
 
 
 def strip_urls(text: str) -> str:
-	return _URL.sub("", _MARKDOWN_LINK.sub(r"\1", text))
+	return strip_links(text)
 
 
 def finalize_answer(text: str, snapshot: RepoSnapshot, extra: list[Excerpt]) -> tuple[str, list[FileRef]]:
@@ -126,12 +128,17 @@ def finalize_answer(text: str, snapshot: RepoSnapshot, extra: list[Excerpt]) -> 
 
 
 class StreamCleaner:
-	"""Streams text with URLs removed. A URL token is dropped whole even while it is still being written, so the cleaned
-	text only ever grows; the one thing to hold back is a word ending in what may become `http`, `https` or `www.`."""
+	"""Streams the answer through `strip_links` one safe prefix at a time.
+
+	Text is held back from the first spot that could still change once more text arrives: an unfinished URL (with the
+	backtick, parenthesis or angle bracket in front of it), a Markdown link that has not closed yet on this line, or a
+	tail that may become `http://`, `https://` or `www.`. Everything before that spot cleans the same way whatever comes
+	next, so the cleaned stream only grows and adds up to `strip_links(full text)`: no bare scheme leaks, no word is lost.
+	"""
 
 	def __init__(self) -> None:
 		self.raw = ""
-		self.sent = 0
+		self.sent = ""
 
 	def feed(self, delta: str) -> str:
 		self.raw += delta
@@ -141,15 +148,32 @@ class StreamCleaner:
 		return self._emit(self.raw)
 
 	def _safe_end(self) -> int:
-		word = self.raw[max(self.raw.rfind(" "), self.raw.rfind("\n"), self.raw.rfind("\t")) + 1 :]
-		for size in range(min(len(word), 8), 0, -1):
-			if any(prefix.startswith(word[-size:].lower()) for prefix in _URL_PREFIXES):
-				return len(self.raw) - size
-		return len(self.raw)
+		raw, end = self.raw, len(self.raw)
+		line = raw.rfind("\n") + 1
+		for bracket in re.finditer(r"!?\[", raw[line:]):
+			if _OPEN_LINK.match(raw, line + bracket.start()):
+				end = line + bracket.start()
+				break
+		# A closed Markdown link is settled whatever follows, so the URL rules below must not look inside it.
+		masked = MARKDOWN_LINK.sub(lambda link: "\0" * len(link.group(0)), raw)
+		if url := _OPEN_URL.search(masked):
+			end = min(end, url.start() - 1 if url.start() and raw[url.start() - 1] in _URL_WRAPPERS else url.start())
+		# A wrapper may open a URL next and `!` may open an image link; a backtick right after a URL closes it instead.
+		if raw and raw[-1] in f"{_URL_WRAPPERS}!" and not (raw[-1] == "`" and _OPEN_URL.search(masked[:-1])):
+			end = min(end, len(raw) - 1)
+		tail = masked[-8:].lower()
+		for size in range(len(tail), 0, -1):
+			if any(prefix.startswith(tail[-size:]) and prefix != tail[-size:] for prefix in _URL_PREFIXES):
+				start = len(raw) - size
+				end = min(end, start - 1 if start and raw[start - 1] in _URL_WRAPPERS else start)
+				break
+		return end
 
 	def _emit(self, prefix: str) -> str:
-		clean = _URL.sub("", prefix)
-		fresh, self.sent = clean[self.sent :], len(clean)
+		clean = strip_links(prefix)
+		if not clean.startswith(self.sent):
+			return ""  # never retract what the browser already shows; the final answer is rebuilt from the full text
+		fresh, self.sent = clean[len(self.sent) :], clean
 		return fresh
 
 

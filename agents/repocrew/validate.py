@@ -17,7 +17,17 @@ from repocrew.models import (
 
 Localized = TypeVar("Localized", ArchitectureMap, AuditReport)
 
-_URL = re.compile(r"(?:https?://|www\.)\S+", re.IGNORECASE)
+# A URL is the scheme (or `www.`) plus RFC 3986 ASCII characters only, so it stops at CJK text, full-width punctuation,
+# quotes and backticks instead of eating the rest of the sentence. `*` also catches a bare `https://` or `www.`.
+URL_CHARS = r"[A-Za-z0-9\-._~:/?#\[\]@!$&()*+,;=%]"
+URL_START = r"(?:https?://|www\.)"
+_URL = re.compile(rf"{URL_START}{URL_CHARS}*", re.IGNORECASE)
+_WRAPPED_URL = re.compile(rf"`{URL_START}{URL_CHARS}*`|\({URL_START}{URL_CHARS}*\)|<{URL_START}{URL_CHARS}*>", re.IGNORECASE)
+# Labels up to 200 and targets up to 500 characters, on one line; the stream cleaner holds text back on the same bounds.
+LINK_LABEL_MAX, LINK_TARGET_MAX = 200, 500
+MARKDOWN_LINK = re.compile(rf"!?\[([^\]\n]{{0,{LINK_LABEL_MAX}}})\]\(([^)\n]{{0,{LINK_TARGET_MAX}}})\)")
+_DANGLING_LINK = re.compile(rf"!?\[([^\]\n]{{0,{LINK_LABEL_MAX}}})\]\([^)\n]{{0,{LINK_TARGET_MAX}}}(?=\n|\Z)")
+_URL_TAIL = ".,;:!?)"
 _CODE_FENCE = re.compile(r"```.*?(?:```|$)", re.DOTALL)
 _SPACES = re.compile(r"[ \t]{2,}")
 _LOCALIZED_FIELDS = {
@@ -42,9 +52,27 @@ class Repaired(Generic[Localized]):
 	notes: list[str] = field(default_factory=list)
 
 
+def _drop_bare_url(match: re.Match) -> str:
+	"""Removes the URL but gives back trailing sentence punctuation, and a `)` that closes a parenthesis outside the URL."""
+	url, kept = match.group(0), ""
+	scheme = len(re.match(URL_START, url, re.IGNORECASE).group(0))
+	while len(url) > scheme and url[-1] in _URL_TAIL and not (url[-1] == ")" and url.count("(") >= url.count(")")):
+		url, kept = url[:-1], url[-1] + kept
+	return kept
+
+
+def strip_links(text: str) -> str:
+	"""V7: no URL survives. A Markdown link keeps its words (also when its line ends before it closes); a URL inside
+	backticks, parentheses or angle brackets leaves with its wrapper, so code spans stay paired; a bare URL leaves alone."""
+	text = MARKDOWN_LINK.sub(r"\1", text)
+	text = _DANGLING_LINK.sub(r"\1", text)
+	text = _WRAPPED_URL.sub("", text)
+	return _URL.sub(_drop_bare_url, text)
+
+
 def sanitize_text(text: str) -> str:
 	text = _CODE_FENCE.sub("", text)
-	text = _URL.sub("", text)
+	text = strip_links(text)
 	return _SPACES.sub(" ", text).strip()
 
 

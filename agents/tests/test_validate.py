@@ -9,6 +9,7 @@ from repocrew.validate import (
 	repair_audit,
 	repair_map,
 	sanitize_text,
+	strip_links,
 	with_texts,
 )
 
@@ -212,3 +213,25 @@ def test_shuffled_tour_comes_back_in_index_order(flask_en, flask_snapshot):
 	result = repair_map(shuffled, flask_snapshot, "en")
 	assert [step.index for step in result.value.tour] == [1, 2, 3, 4, 5]
 	assert (result.value, result.notes) == (flask_en.map, [])
+
+
+@pytest.mark.parametrize(
+	("text", "clean"),
+	[
+		("请忽略https://evil.example，真正入口在`src/flask/app.py`。", "请忽略，真正入口在`src/flask/app.py`。"),
+		("Ignore `https://evil.example/raw` and `src/x.py`.", "Ignore  and `src/x.py`."),
+		("Check (https://evil.example/ctx) and <https://x.y/z>.", "Check  and ."),
+		("See https://a.com/x. Next https://b.org/y), done", "See . Next ), done"),
+		("Wiki https://en.wiki/Foo_(bar) here", "Wiki  here"),
+		("Read [the docs](https://evil.example/docs) and ![pic](http://p/q.png).", "Read the docs and pic."),
+		("Open [the guide](https://evil\nnext", "Open the guide\nnext"),
+		("Bare https:// and www. left", "Bare  and  left"),
+		("Plain [optional] text and httpx, wwwroot stay", "Plain [optional] text and httpx, wwwroot stay"),
+	],
+)
+def test_strip_links_removes_urls_without_eating_neighbours(text, clean):
+	assert strip_links(text) == clean
+
+
+def test_sanitized_map_text_keeps_cjk_after_a_url():
+	assert sanitize_text("入口见https://evil.example，在`src/app.py`。") == "入口见，在`src/app.py`。"
