@@ -1,5 +1,5 @@
 import { getViewportForBounds, ReactFlowProvider, useReactFlow } from "@xyflow/react";
-import { motion, useReducedMotion } from "motion/react";
+import { motion } from "motion/react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAsk } from "../../lib/ask";
 import { buildGraph, NODE_HEIGHT, NODE_WIDTH } from "../../lib/graph";
@@ -18,6 +18,7 @@ import { TitleBlock } from "../titleblock/TitleBlock";
 import { DetailCallout } from "../tour/DetailCallout";
 import { TourPanel } from "../tour/TourPanel";
 import { useCompact } from "../ui/use-compact";
+import { usePrefersReducedMotion } from "../ui/use-reduced-motion";
 import { DrawingCanvas, MIN_ZOOM } from "./DrawingCanvas";
 import { DrawingHeader } from "./DrawingHeader";
 
@@ -58,7 +59,7 @@ export default function TourView(props: { owner: string; repo: string; run: Repo
 function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: string; run: RepoRun; lang: Lang; treeRef: string | null }) {
 	const theme = useTheme();
 	const compact = useCompact();
-	const still = useReducedMotion();
+	const still = usePrefersReducedMotion();
 	const flow = useReactFlow();
 	const { state: tour, controller } = useTour();
 	const graph = useMemo(() => (run.map ? buildGraph({ map: run.map, audit: run.audit, excerpts: run.analysis?.excerpts }) : null), [run.map, run.audit, run.analysis]);
@@ -248,7 +249,7 @@ function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: 
 							marks={marks}
 							controlsHidden={tour.active || sheetOpen || (compact && titleOpen)}
 							// P7: the inking, the ink dots and the clouds only for a run this page follows, never with reduced motion.
-							live={run.isLive && !(still ?? reducedMotion())}
+							live={run.isLive && !still}
 							controlsClassName="max-sm:!mb-[72px]"
 						/>
 					</motion.div>

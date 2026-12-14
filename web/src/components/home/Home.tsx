@@ -44,7 +44,7 @@ export function Home({ lang, onOpen }: { lang: Lang; onOpen: (target: RepoTarget
 	return (
 		<main className="paper-grid flex min-h-[calc(100dvh-48px)] flex-col">
 			{/* At 1440 the 1200px column starts on the 120px major grid line. */}
-			<div className="mx-auto flex w-full max-w-[1200px] flex-1 flex-col px-4 pt-12 pb-6 sm:px-6 lg:px-0 lg:pt-24">
+			<div className="mx-auto flex w-full max-w-[1200px] flex-1 flex-col px-4 pt-12 pb-6 sm:px-6 xl:px-0 lg:pt-24">
 				{/* Reserves the tallest language's height (two CJK lines), so switching language never moves the form or the presets. */}
 				<div className="max-w-[720px] sm:min-h-[104px]">
 					<h1 className="text-28 font-semibold tracking-title text-ink-1 max-sm:text-20">{t("home.title", {}, lang)}</h1>

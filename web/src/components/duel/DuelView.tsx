@@ -1,5 +1,4 @@
 import { ArrowLeftRight, Plus, TriangleAlert } from "lucide-react";
-import { useReducedMotion } from "motion/react";
 import { useState } from "react";
 import type { Analysis } from "../../lib/contract.gen";
 import { useRepoDuel, type DuelPair, type RepoDuel } from "../../lib/duel";
@@ -13,6 +12,7 @@ import { numberFindings, revisionMarks, type Revision } from "../revisions/numbe
 import { Tooltip } from "../ui/tooltip";
 import { useCompact } from "../ui/use-compact";
 import { useCountdown } from "../ui/use-countdown";
+import { usePrefersReducedMotion } from "../ui/use-reduced-motion";
 import { DuelPicker } from "./DuelPicker";
 import { MetricsTable, VerdictCard } from "./DuelReport";
 import { DuelSide } from "./DuelSide";
@@ -49,9 +49,7 @@ const PHASE: Record<RepoDuel["phase"], DictKey> = {
 	failed: "tour.phase.failed",
 };
 const ACTION =
-	"relative inline-flex h-8 shrink-0 items-center justify-center gap-2 rounded-xs border border-control-border bg-sheet px-2 text-14 text-ink-1 transition-[background-color] hover:bg-paper after:absolute after:-inset-1.5 max-sm:w-8 max-sm:px-0";
-
-const reduce = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+	"relative inline-flex h-8 shrink-0 items-center justify-center gap-2 rounded-xs border border-control-border bg-sheet px-2 text-14 text-ink-1 transition-[background-color] hover:bg-paper after:absolute after:-inset-1.5 disabled:border-hairline disabled:text-ink-3 disabled:hover:bg-sheet max-sm:w-8 max-sm:px-0";
 
 /**
  * The comparison table: both drawings side by side (stacked below 640px), the code metrics and Auditor's verdict.
@@ -61,9 +59,9 @@ function DuelBoard({ pair, lang }: { pair: DuelPair; lang: Lang }) {
 	const duel = useRepoDuel(pair, lang);
 	const theme = useTheme();
 	const compact = useCompact();
-	const still = useReducedMotion();
+	const reduced = usePrefersReducedMotion();
 	// P7: only a duel the agents work on in front of the visitor animates, and never with reduced motion.
-	const live = duel.isLive && !(still ?? reduce());
+	const live = duel.isLive && !reduced;
 	// The open node is remembered by repository, so it stays open when the sides change places.
 	const [picked, setPicked] = useState<{ repo: string; id: string } | null>(null);
 	const shown = duel.pair ?? pair;
@@ -90,7 +88,8 @@ function DuelBoard({ pair, lang }: { pair: DuelPair; lang: Lang }) {
 				<span className="drawing-label shrink-0">{t(duel.phase === "done" && !duel.isLive ? "tour.phase.cached" : PHASE[duel.phase], {}, lang)}</span>
 				<div className="ml-auto flex items-center gap-3">
 					<Tooltip label={t("duel.swap", {}, lang)}>
-						<button type="button" aria-label={t("duel.swap", {}, lang)} onClick={swap} className={`${ACTION} sm:min-w-28`}>
+						{/* Nothing to swap without both drawings (failed, including one repository twice). */}
+						<button type="button" aria-label={t("duel.swap", {}, lang)} disabled={duel.phase === "failed"} aria-disabled={duel.phase === "failed"} onClick={swap} className={`${ACTION} sm:min-w-28`}>
 							<ArrowLeftRight aria-hidden className="size-4 shrink-0" />
 							<span className="max-sm:sr-only">{t("duel.swap", {}, lang)}</span>
 						</button>

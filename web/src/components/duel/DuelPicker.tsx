@@ -85,7 +85,7 @@ export function DuelPicker({ lang }: { lang: Lang }) {
 
 	return (
 		<main className="paper-grid flex min-h-[calc(100dvh-48px)] flex-col">
-			<div className="mx-auto w-full max-w-[1200px] px-4 pt-12 pb-12 sm:px-6 lg:px-0 lg:pt-24">
+			<div className="mx-auto w-full max-w-[1200px] px-4 pt-12 pb-12 sm:px-6 xl:px-0 lg:pt-24">
 				<div className="max-w-[720px] sm:min-h-[104px]">
 					<h1 className="text-28 font-semibold tracking-title text-ink-1 max-sm:text-20">{t("duel.title", {}, lang)}</h1>
 					<p className="mt-3 text-16 text-ink-2">{t("duel.lede", {}, lang)}</p>

@@ -1,6 +1,6 @@
 import { ReactFlowProvider } from "@xyflow/react";
 import { ArrowUpRight } from "lucide-react";
-import { motion, useReducedMotion } from "motion/react";
+import { motion } from "motion/react";
 import type { Analysis } from "../../lib/contract.gen";
 import type { RepoGraph } from "../../lib/graph";
 import { t, type Lang } from "../../lib/i18n";
@@ -8,6 +8,7 @@ import type { RepoTarget } from "../../lib/repoInput";
 import { navigate, tourHref } from "../../lib/route";
 import type { Theme } from "../../theme/theme";
 import { DrawingCanvas } from "../canvas/DrawingCanvas";
+import { usePrefersReducedMotion } from "../ui/use-reduced-motion";
 
 // Clear of the zoom controls on the left edge (16px margin, 32px buttons); no other overlay sits on a duel drawing.
 const FIT = { padding: { top: 24, right: 24, bottom: 24, left: 64 } };
@@ -45,7 +46,7 @@ export function DuelSide({
 	selectedId: string | null;
 	onSelect: (nodeId: string | null) => void;
 }) {
-	const still = useReducedMotion();
+	const still = usePrefersReducedMotion();
 	const repo = analysis?.repo ?? null;
 	const name = repo?.fullName ?? `${target.owner}/${target.repo}`;
 	const focus = graph && selectedId ? graph.neighborhood(selectedId) : null;
