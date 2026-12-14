@@ -73,7 +73,20 @@ function ShareRows({ analysis, lang }: { analysis: Analysis; lang: Lang }) {
  * Share, in the drawing's header (PRD V2-02 to V2-04): copy the share link with this `lang` and `sha`, the README
  * badge Markdown, and the architecture summary. Disabled until the analysis exists.
  */
-export function SharePopover({ analysis, lang, className, labelClassName }: { analysis: Analysis | null; lang: Lang; className: string; labelClassName: string }) {
+export function SharePopover({
+	analysis,
+	lang,
+	className,
+	labelClassName,
+	returnFocus,
+}: {
+	analysis: Analysis | null;
+	lang: Lang;
+	className: string;
+	labelClassName: string;
+	/** Back to the Share button on close; not while the tour runs, where Space on it would reopen the popover. */
+	returnFocus: boolean;
+}) {
 	const label = t("sharing.open", {}, lang);
 	return (
 		<Popover.Root>
@@ -85,7 +98,7 @@ export function SharePopover({ analysis, lang, className, labelClassName }: { an
 			</Tooltip>
 			<Popover.Portal>
 				<Popover.Positioner side="bottom" align="end" sideOffset={8} collisionPadding={16} className="z-50">
-					<Popover.Popup className="w-[360px] max-w-[calc(100vw-32px)] rounded-xs border border-node-border bg-sheet transition-opacity duration-100 outline-none data-[ending-style]:opacity-0 data-[starting-style]:opacity-0">
+					<Popover.Popup finalFocus={returnFocus} className="w-[360px] max-w-[calc(100vw-32px)] rounded-xs border border-node-border bg-sheet transition-opacity duration-100 outline-none data-[ending-style]:opacity-0 data-[starting-style]:opacity-0">
 						<Popover.Title className="drawing-label border-b border-hairline px-3 pt-3 pb-2">{t("sharing.title", {}, lang)}</Popover.Title>
 						{analysis && <ShareRows analysis={analysis} lang={lang} />}
 					</Popover.Popup>

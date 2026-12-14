@@ -5,15 +5,14 @@ import type { Neighborhood, RepoGraph } from "../../lib/graph";
 import { t, type Lang } from "../../lib/i18n";
 import type { Theme } from "../../theme/theme";
 import { Tooltip } from "../ui/tooltip";
-import { ArrowMarkers, RepoEdge, type CanvasEdge } from "./RepoEdge";
+import { ArrowMarkers, EDGE_INK_MS, RepoEdge, type CanvasEdge } from "./RepoEdge";
 import { RepoNode, type CanvasNode } from "./RepoNode";
 
 const NODE_TYPES = { repo: RepoNode };
 const EDGE_TYPES = { repo: RepoEdge };
 export const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 2;
-// 6.6: Architect's edges are inked within 600ms in all: 360ms each (tokens.css `.rc-draw`), started left to right over 240ms.
-const EDGE_DRAW_MS = 360;
+// 6.6: Architect's edges are inked within 600ms in all: 360ms each, started left to right over 240ms.
 const EDGE_SPREAD_MS = 240;
 
 export type Focus = Pick<Neighborhood, "nodeIds" | "edgeIds">;
@@ -43,8 +42,13 @@ export interface DrawingCanvasProps {
  * come from graph.ts and never depend on text, so a theme or language switch leaves the viewport where it is.
  */
 export function DrawingCanvas({ graph, repo, lang, theme, focus, selectedId, onSelect, fitViewOptions, marks, controlsHidden = false, controlsClassName = "", live }: DrawingCanvasProps) {
-	// The drawing mounts once per structure, so this is when its first inking ends; clouds wait for it.
-	const [cloudsFrom] = useState(() => performance.now() + EDGE_DRAW_MS + EDGE_SPREAD_MS);
+	const flow = useReactFlow();
+	// The drawing mounts once per structure (TourView keys it), so this is its one inking: it starts now if the drawing
+	// first appears in a live run, and never otherwise. Edges and clouds keep no other memory of having been drawn.
+	const [inkStart] = useState(() => (live ? performance.now() : null));
+	// When the revision clouds first appear: drawn only if that happens in a live run, and not before the edges are inked.
+	const [cloudsAt, setCloudsAt] = useState<number | null | undefined>(undefined);
+	if (marks && cloudsAt === undefined) setCloudsAt(live ? Math.max(performance.now(), (inkStart ?? -Infinity) + EDGE_INK_MS + EDGE_SPREAD_MS) : null);
 	// The order edges are inked in: by where they start, then where they end, so the pen works left to right.
 	const drawOrder = useMemo(() => {
 		const x = new Map(graph.nodes.map((node) => [node.id, node.position.x]));
@@ -53,13 +57,20 @@ export function DrawingCanvas({ graph, repo, lang, theme, focus, selectedId, onS
 	}, [graph]);
 	const nodes = useMemo<CanvasNode[]>(
 		() =>
-			graph.nodes.map((node) => ({
-				...node,
-				selected: node.id === selectedId,
-				ariaLabel: `${node.data.node.label}, ${t(`drawing.kind.${node.data.node.kind}`, {}, lang)}`,
-				data: { ...node.data, lang, dim: focus ? !focus.nodeIds.has(node.id) : false, marks: marks?.get(node.id) ?? null, live, cloudsFrom },
-			})),
-		[graph, selectedId, focus, lang, marks, live, cloudsFrom],
+			graph.nodes.map((node) => {
+				// React Flow keeps a node's handle positions only if the node passed in carries its measured size. Without it
+				// every new node object (a click, the tour, the audit, a language) drops them, no edge has an end for a frame,
+				// and all edges unmount and mount again.
+				const measured = flow.getInternalNode(node.id)?.measured;
+				return {
+					...node,
+					...(measured?.width && measured.height ? { measured } : {}),
+					selected: node.id === selectedId,
+					ariaLabel: `${node.data.node.label}, ${t(`drawing.kind.${node.data.node.kind}`, {}, lang)}`,
+					data: { ...node.data, lang, dim: focus ? !focus.nodeIds.has(node.id) : false, marks: marks?.get(node.id) ?? null, live, cloudsAt: cloudsAt ?? null },
+				};
+			}),
+		[flow, graph, selectedId, focus, lang, marks, live, cloudsAt],
 	);
 	const edges = useMemo<CanvasEdge[]>(() => {
 		const seen = new Map<string, number>();
@@ -68,9 +79,9 @@ export function DrawingCanvas({ graph, repo, lang, theme, focus, selectedId, onS
 			const slot = seen.get(pair) ?? 0;
 			seen.set(pair, slot + 1);
 			const state = focus ? (focus.edgeIds.has(edge.id) ? "focus" : "dim") : "normal";
-			return { ...edge, data: { edge: edge.data!.edge, slot, state, live, drawDelay: drawOrder.get(edge.id) ?? 0 } };
+			return { ...edge, data: { edge: edge.data!.edge, slot, state, live, inkAt: inkStart === null ? null : inkStart + (drawOrder.get(edge.id) ?? 0) } };
 		});
-	}, [graph, focus, live, drawOrder]);
+	}, [graph, focus, live, drawOrder, inkStart]);
 
 	// Mouse clicks and keyboard Enter/Space on a focused node both arrive as a `select` change.
 	function onNodesChange(changes: NodeChangeset<CanvasNode>) {

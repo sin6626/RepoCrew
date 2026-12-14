@@ -6,9 +6,10 @@ import { t, type Lang } from "../../lib/i18n";
 
 /**
  * `marks` are the △ numbers of the risks on this node; they draw its revision cloud (6.6). `live`: a live run is on
- * screen and motion is allowed (P7). `cloudsFrom`: when the drawing's first inking ends (`performance.now()` time).
+ * screen and motion is allowed (P7). `cloudsAt`: when the drawing's clouds start (`performance.now()` time), or `null`
+ * if they first appeared outside a live run.
  */
-export type CanvasNodeData = RepoNodeData & { lang: Lang; dim: boolean; marks: number[] | null; live: boolean; cloudsFrom: number };
+export type CanvasNodeData = RepoNodeData & { lang: Lang; dim: boolean; marks: number[] | null; live: boolean; cloudsAt: number | null };
 export type CanvasNode = Node<CanvasNodeData, "repo">;
 
 // Handles only anchor the left-to-right edges; nothing on the drawing is connectable.
@@ -29,12 +30,17 @@ const CLOUD_MS = 480;
 const CLOUD_STAGGER = 180;
 
 /**
- * The red revision cloud and its △ tags. One that appears in a live run (P7) is drawn once, scallop by scallop, after
- * the edges are inked and one after another in revision-table order, and its tags come in when the pen closes it.
- * Clouds of a replay, or already on screen, are simply there.
+ * The red revision cloud and its △ tags. Clouds that appear in a live run (P7) are drawn once, scallop by scallop,
+ * after the edges are inked and one after another in revision-table order, and the tags come in when the pen closes
+ * a cloud. Like the edges, a cloud follows the drawing's clock: mounted again later, or in a replay, it is simply there.
  */
-function RevisionCloud({ marks, dim, live, cloudsFrom }: { marks: number[]; dim: boolean; live: boolean; cloudsFrom: number }) {
-	const [delay] = useState(() => (live ? Math.max(0, cloudsFrom - performance.now()) + (marks[0] - 1) * CLOUD_STAGGER : null));
+function RevisionCloud({ marks, dim, live, cloudsAt }: { marks: number[]; dim: boolean; live: boolean; cloudsAt: number | null }) {
+	const [delay] = useState(() => {
+		if (!live || cloudsAt === null) return null;
+		const start = cloudsAt + (marks[0] - 1) * CLOUD_STAGGER;
+		const now = performance.now();
+		return now < start + CLOUD_MS ? start - now : null;
+	});
 	const [drawing, setDrawing] = useState(delay !== null);
 	if (drawing && !live) setDrawing(false);
 	return (
@@ -66,7 +72,7 @@ function RevisionCloud({ marks, dim, live, cloudsFrom }: { marks: number[]; dim:
  * dashed construction outline with ink-3 text, not a faded card.
  */
 export function RepoNode({ data, selected }: NodeProps<CanvasNode>) {
-	const { node, badges, lang, dim, marks, live, cloudsFrom } = data;
+	const { node, badges, lang, dim, marks, live, cloudsAt } = data;
 	const files = node.files.length === 1 ? t("drawing.filesOne", {}, lang) : t("drawing.files", { n: node.files.length }, lang);
 	return (
 		<div
@@ -75,7 +81,7 @@ export function RepoNode({ data, selected }: NodeProps<CanvasNode>) {
 			} ${selected ? "shadow-[0_0_0_1px_var(--ink-1)] dark:border-ink-1" : ""}`}
 		>
 			<Handle type="target" position={Position.Left} isConnectable={false} className={HANDLE} />
-			{marks && <RevisionCloud marks={marks} dim={dim} live={live} cloudsFrom={cloudsFrom} />}
+			{marks && <RevisionCloud marks={marks} dim={dim} live={live} cloudsAt={cloudsAt} />}
 			<div className="flex h-4 items-center justify-between font-mono text-11 tabular-nums">
 				<span className={`rounded-xs border px-1 leading-[14px] tracking-label ${dim ? "border-construction" : "border-hairline text-ink-2"}`}>{t(`drawing.kind.${node.kind}`, {}, lang)}</span>
 				<span className="text-ink-3">{files}</span>

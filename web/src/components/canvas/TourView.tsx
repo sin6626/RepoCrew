@@ -299,6 +299,7 @@ function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: 
 					ask={analysis ? ask : null}
 					lang={lang}
 					compact={compact}
+					returnFocus={!tour.active}
 					onSelect={select}
 					onClose={() => setPicked(null)}
 				/>

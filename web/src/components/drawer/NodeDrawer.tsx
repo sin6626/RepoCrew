@@ -54,6 +54,7 @@ export function NodeDrawer({
 	ask,
 	lang,
 	compact,
+	returnFocus,
 	onSelect,
 	onClose,
 }: {
@@ -65,6 +66,11 @@ export function NodeDrawer({
 	ask: Ask | null;
 	lang: Lang;
 	compact: boolean;
+	/**
+	 * Back to what opened it on close; not while the tour runs, where a revision row or a node would take the next Space
+	 * (reopening the drawer) instead of the tour (play or pause).
+	 */
+	returnFocus: boolean;
 	onSelect: (nodeId: string) => void;
 	onClose: () => void;
 }) {
@@ -83,6 +89,7 @@ export function NodeDrawer({
 			<Drawer.Portal>
 				<Drawer.Popup
 					aria-label={current ? t("drawer.title", { name: current.label }, lang) : undefined}
+					finalFocus={returnFocus}
 					className={DRAWER_POPUP}
 				>
 					{current && around && (

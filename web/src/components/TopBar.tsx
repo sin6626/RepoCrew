@@ -48,7 +48,8 @@ function LanguageSwitcher({ lang, onLang }: { lang: Lang; onLang: (next: Lang) =
 				</Select.Icon>
 			</Select.Trigger>
 			<Select.Portal>
-				<Select.Positioner side="bottom" align="end" sideOffset={4} alignItemWithTrigger={false} className="z-30">
+				{/* Above the drawers (z-40), which are not modal and can stay open while the language changes. */}
+				<Select.Positioner side="bottom" align="end" sideOffset={4} alignItemWithTrigger={false} className="z-50">
 					<Select.Popup className="w-(--anchor-width) rounded-xs border border-control-border bg-sheet py-1 transition-opacity duration-100 outline-none data-[ending-style]:opacity-0 data-[starting-style]:opacity-0">
 						<Select.List>
 							{items.map((item) => (

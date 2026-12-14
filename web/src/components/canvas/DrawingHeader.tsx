@@ -70,7 +70,7 @@ export function DrawingHeader({
 						<span className="max-lg:sr-only">{askLabel}</span>
 					</button>
 				</Tooltip>
-				<SharePopover analysis={run.analysis} lang={lang} className={`${ACTION} data-[popup-open]:bg-paper`} labelClassName="max-lg:sr-only" />
+				<SharePopover analysis={run.analysis} lang={lang} className={`${ACTION} data-[popup-open]:bg-paper`} labelClassName="max-lg:sr-only" returnFocus={!touring} />
 				<Tooltip label={rerun}>
 					<button type="button" aria-label={rerun} disabled={busy || Boolean(wait)} onClick={run.rerun} className={`${ACTION} lg:min-w-28`}>
 						<RotateCw aria-hidden className="size-4 shrink-0" />

@@ -5,9 +5,10 @@ import type { RepoEdgeData } from "../../lib/graph";
 export type EdgeState = "normal" | "focus" | "dim";
 /**
  * `slot` stacks the labels of edges that join the same two nodes, which would otherwise share one midpoint. `live`:
- * a live run is on screen and motion is allowed (P7); `drawDelay` is this edge's turn in the drawing's first inking.
+ * a live run is on screen and motion is allowed (P7). `inkAt`: when this edge's stroke starts in the drawing's one
+ * inking (`performance.now()` time), or `null` if the drawing first appeared in a replay.
  */
-export type CanvasEdge = Edge<RepoEdgeData & { state: EdgeState; slot: number; live: boolean; drawDelay: number }, "repo">;
+export type CanvasEdge = Edge<RepoEdgeData & { state: EdgeState; slot: number; live: boolean; inkAt: number | null }, "repo">;
 
 const STROKE: Record<EdgeState, string> = { normal: "var(--edge)", focus: "var(--ink-1)", dim: "var(--construction)" };
 // Level of detail: labels appear at their own size from 90% zoom up, where they are readable and have room.
@@ -16,17 +17,26 @@ const LABEL_ZOOM = 0.9;
 // v2 ink dots (6.6): one per edge, three on a focus edge, none on construction lines; about 80 drawing units a second.
 const DOTS: Record<EdgeState, number> = { normal: 1, focus: 3, dim: 0 };
 const DOT_SPEED = 80;
+/** One edge's stroke in the first inking. */
+export const EDGE_INK_MS = 360;
 
 /**
  * Ink line with a narrow solid arrowhead; its label sits on paper and breaks the line (6.6). The pen width holds at any zoom.
- * Only in a live run (P7, never with reduced motion): an edge that first appears then is inked once along its length
- * and gets its arrowhead when the pen arrives, and ink dots then run along it toward the dependency. A replay, or an
- * edge already on screen when a run goes live, is never redrawn.
+ * Only in a live run (P7, never with reduced motion): an edge is inked once along its length during the drawing's first
+ * inking and gets its arrowhead when the pen arrives, and ink dots then run along it toward the dependency. The stroke
+ * follows the drawing's clock, not the edge's mount: an edge mounted again mid-stroke picks it up where it is, one
+ * mounted after it (or in a replay, or already on screen when a run goes live) is simply there.
  */
 export function RepoEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data, label }: EdgeProps<CanvasEdge>) {
 	const state = data?.state ?? "normal";
 	const live = data?.live ?? false;
-	const [drawing, setDrawing] = useState(live);
+	const inkAt = data?.inkAt ?? null;
+	// Fixed at mount: a delay that moved with every render would shift a running animation.
+	const [delay] = useState(() => {
+		const now = performance.now();
+		return live && inkAt !== null && now < inkAt + EDGE_INK_MS ? inkAt - now : null;
+	});
+	const [drawing, setDrawing] = useState(delay !== null);
 	// Motion turned off mid-stroke (reduced motion, or the page left the live run): the line is simply there.
 	if (drawing && !live) setDrawing(false);
 	// A boolean slice: panning and zooming re-render an edge only when it crosses the threshold.
@@ -46,7 +56,7 @@ export function RepoEdge({ id, sourceX, sourceY, targetX, targetY, sourcePositio
 				pathLength={drawing ? 1 : undefined}
 				className={drawing ? "rc-draw" : undefined}
 				onAnimationEnd={() => setDrawing(false)}
-				style={{ stroke: STROKE[state], strokeWidth: state === "focus" ? 1.5 : 1.25, vectorEffect: "non-scaling-stroke", ...(drawing && ({ "--rc-draw-delay": `${data?.drawDelay ?? 0}ms` } as CSSProperties)) }}
+				style={{ stroke: STROKE[state], strokeWidth: state === "focus" ? 1.5 : 1.25, vectorEffect: "non-scaling-stroke", ...(drawing && ({ "--rc-draw-ms": `${EDGE_INK_MS}ms`, "--rc-draw-delay": `${delay}ms` } as CSSProperties)) }}
 			/>
 			{Array.from({ length: dots }, (_, index) => (
 				<path
