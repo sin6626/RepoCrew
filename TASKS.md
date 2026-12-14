@@ -292,7 +292,7 @@
 	- 延后实测（G-A）：接真实 ASI:One 测首块 p50 ≤ 4 秒、完整回答 p50 ≤ 10 秒。
 	- 与 PRD 8.6 的偏差：`Scout` 进程为回答追问也读取 LLM Key。
 
-- [ ] **V2-M2** `[Main]` 边缘分享能力与前端逻辑层（PRD V2-02、V2-03、V2-04）
+- [x] **V2-M2** `[Main]` 边缘分享能力与前端逻辑层（PRD V2-02、V2-03、V2-04）
 	- 范围：`web/functions/badge/[owner]/[repo].ts`、`web/functions/tour/` 的 OG 改写、`web/src/lib/ask.ts`、`web/src/lib/share.ts` 及其测试。
 	- 内容：`GET /badge/:owner/:repo.svg` 只读 KV，≤ 5 KB，`Cache-Control: max-age=3600`，不触发分析；Pages Functions 用 `HTMLRewriter` 按 `lang` 输出 `og:title` 和 `og:description`（取 `headline`）；`ask.ts` 封装追问请求、6 轮上下文与分块拼接；`share.ts` 生成分享链接（带 `lang` 和 `sha`）、徽章 Markdown 与 ≤ 2000 字符的架构摘要。
 
