@@ -273,13 +273,36 @@
 
 ### v2：追问与分享（截止 12/17 12:00）
 
-- PRD V2-01 指着图追问 Agent：`AskRequest`、`AskChunk`、`POST /api/ask`、首块 ≤ 4 秒。
-- PRD V2-02 分享链接：复制按钮带 `lang` 和 `sha`；Pages Functions 用 `HTMLRewriter` 按语言改写 OG 标签。
-- PRD V2-03 README 动态 SVG 徽章：`GET /badge/{owner}/{repo}.svg` 只读 KV。
-- PRD V2-04 架构摘要卡。
-- 从 v1 移来的签名动效（只在 `isLive` 时触发）：连线流动墨点、连线逐笔画出、修订云绘制动画，以及 V1-03 的 50 fps 验收。
-- v1 可滑项：异语言请求撞上在飞 run 时的排队逻辑、指挥条直播 `localize` 的界面、任意仓库的翻译质量调优、V1-10 的评审期自测。
-- G-C 验收报告里未达成的项。
+串行推进，顺序为 V2-M1、V2-M2、V2-U1、V2-U2，每条都要经 Reviewer 通过后再勾选并推送。
+
+- [ ] **V2-M1** `[Main]` 后端指着图追问管线（PRD V2-01）
+	- 范围：`agents/repocrew/ask.py`（新建）、`models.py`（`AskRequest`、`AskChunk`、`AskAnswer`、`StageEvent.answer`）、`prompts/`、`llm.py`（纯文本流式）、`scout.py`、`architect.py`、`auditor.py`、`coordinator.py`、`bridge.py`、`limits.py`、`lang.py`、`web/functions/api/ask/index.ts`、`agents/tests/fake_llm.py`、`agents/tests/`，以及重新生成的 `shared/contract.schema.json` 与 `web/src/lib/contract.gen.ts`。
+	- 内容：
+		- 入口：`POST /api/ask` 经 `forward()` 转到 `POST /bridge/ask`，返回 `{ runId }` 或 `{ error, retryAfterSec }`；回答经已有的事件接口分块返回，`status` 为 `message`。
+		- 守卫：沿用 B1，只回答本机已缓存 `analysis` 与 `snapshot` 的 `repo`、`sha`；问题 1 到 500 字符；`history` 只保留最近 6 轮并截断；`nodeId` 必须在 `map.nodes` 里；专家只能是 `scout`、`architect`、`auditor`。
+		- 三专家：`Scout` 回答文件和结构的事实问题，并最多再读 5 个与该节点目录相关、尚未有片段的文件，规则同 8.2（只读 `citablePaths`、512 KB、SSRF 白名单）。`Architect` 回答设计和数据流，`Auditor` 回答风险和改进。
+		- 回答语言跟随 `lang`；仓库数据和提问各用随机 nonce 定界。
+		- 校验：流式分块先剔除 URL；终态 `run` `done` 事件带 `answer`（全文、`citations`、`Scout` 新读的片段、模型名），引用逐条过 V1 和 V2，`Coordinator` 再用同一模块复核一遍。
+		- 限额：单 IP 每 10 分钟 20 问、每日 LLM 1500 次、并发保护，`finally` 归还；超限返回 `client_rate_limited` 和 `retryAfterSec`。
+		- 专家与 `Coordinator` 之间沿用 sync 消息，用 `after` 游标增量拉取，不新增端口。
+	- 离线验收：
+		- `bash ops/check.sh` 退出码为 0（含 `check-contract.sh` 和 Functions 违禁词检查）。
+		- 覆盖：三专家路由与 4 语回答；`Scout` 补读 ≤ 5 个文件且守 SSRF 和 512 KB；V1、V2 剔除幻觉路径、越界行号和 URL；6 轮裁剪与非法输入拒绝；追问限额与每日 LLM 触顶；桥接 401、413、`X-Client-IP` 分桶。
+		- 变异验证至少覆盖：未知 `sha`、幻觉路径、限额、5 文件上限。
+	- 延后实测（G-A）：接真实 ASI:One 测首块 p50 ≤ 4 秒、完整回答 p50 ≤ 10 秒。
+	- 与 PRD 8.6 的偏差：`Scout` 进程为回答追问也读取 LLM Key。
+
+- [ ] **V2-M2** `[Main]` 边缘分享能力与前端逻辑层（PRD V2-02、V2-03、V2-04）
+	- 范围：`web/functions/badge/[owner]/[repo].ts`、`web/functions/tour/` 的 OG 改写、`web/src/lib/ask.ts`、`web/src/lib/share.ts` 及其测试。
+	- 内容：`GET /badge/:owner/:repo.svg` 只读 KV，≤ 5 KB，`Cache-Control: max-age=3600`，不触发分析；Pages Functions 用 `HTMLRewriter` 按 `lang` 输出 `og:title` 和 `og:description`（取 `headline`）；`ask.ts` 封装追问请求、6 轮上下文与分块拼接；`share.ts` 生成分享链接（带 `lang` 和 `sha`）、徽章 Markdown 与 ≤ 2000 字符的架构摘要。
+
+- [ ] **V2-U1** `[UI]` 指着图追问界面，以及分享、徽章和架构摘要的一键复制
+	- 内容：抽屉内针对节点追问（默认 `Architect`）、全局针对仓库追问、三专家切换、标签页内 6 轮上下文；引用路径一律经 `links.ts` 渲染成锁定 commit 的链接；超限显示剩余等待时间；复制分享链接、徽章 Markdown 和架构摘要。
+
+- [ ] **V2-U2** `[UI]` 只在 `isLive` 时触发的签名动效，以及双端四语自查
+	- 内容：连线流动墨点、连线逐笔画出、修订云绘制动画，只在 `isLive` 时触发，`prefers-reduced-motion` 时关闭；回放不伪造进度（P7）；1440 和 375、双主题、4 语自查。
+
+v1 可滑项仍记在这里：异语言请求撞上在飞 run 时的排队逻辑、指挥条直播 `localize` 的界面、任意仓库的翻译质量调优、V1-10 的评审期自测，以及 G-C 验收报告里未达成的项。
 
 ### v3：Repo Duel，Shelled AI Power-Up（截止 12/18 23:59）
 

@@ -200,6 +200,21 @@ export interface Analysis {
 	createdAt: string;
 }
 /**
+ * The validated answer of a follow-up question (PRD V2-01), on the ask run's terminal `run` `done` event.
+ *
+ * This interface was referenced by `RepoCrewContract`'s JSON-Schema
+ * via the `definition` "AskAnswer".
+ */
+export interface AskAnswer {
+	agent: "scout" | "architect" | "auditor";
+	nodeId?: string | null;
+	text: string;
+	citations: FileRef[];
+	excerpts?: Excerpt[];
+	model?: string | null;
+	provider?: ("asi-one" | "fallback") | null;
+}
+/**
  * This interface was referenced by `RepoCrewContract`'s JSON-Schema
  * via the `definition` "StageEvent".
  */
@@ -230,6 +245,7 @@ export interface StageEvent {
 	result?: ScoutSummary | ArchitectureMap | AuditReport | null;
 	runStatus?: ("done" | "partial" | "failed") | null;
 	analysis?: Analysis | null;
+	answer?: AskAnswer | null;
 }
 /**
  * This interface was referenced by `RepoCrewContract`'s JSON-Schema
@@ -394,6 +410,7 @@ export interface AskRequest {
 	nodeId?: string | null;
 	question: string;
 	history: AskTurn[];
+	after?: number;
 }
 /**
  * This interface was referenced by `RepoCrewContract`'s JSON-Schema
@@ -419,6 +436,10 @@ export interface AskChunk {
 				| "client_rate_limited"
 		  )
 		| null;
+	citations?: FileRef[];
+	excerpts?: Excerpt[];
+	model?: string | null;
+	provider?: ("asi-one" | "fallback") | null;
 }
 /**
  * This interface was referenced by `RepoCrewContract`'s JSON-Schema

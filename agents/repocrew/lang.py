@@ -141,6 +141,12 @@ _STAGE_LINES: dict[str, dict[Lang, str]] = {
 		"ja": "レビューを翻訳しました。指摘 {findings} 件。",
 		"ko": "리뷰 번역 완료: 지적 {findings}개.",
 	},
+	"ask_started": {
+		"en": "{agent} is looking into your question.",
+		"zh": "{agent} 正在研究你的问题。",
+		"ja": "{agent} があなたの質問を調べています。",
+		"ko": "{agent}가 질문을 살펴보고 있습니다.",
+	},
 	"timeout": {
 		"en": "{agent} did not answer within {seconds} seconds.",
 		"zh": "{agent} 在 {seconds} 秒内没有回应。",

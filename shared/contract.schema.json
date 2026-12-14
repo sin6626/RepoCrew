@@ -660,6 +660,76 @@
 				"createdAt"
 			]
 		},
+		"AskAnswer": {
+			"title": "AskAnswer",
+			"description": "The validated answer of a follow-up question (PRD V2-01), on the ask run's terminal `run` `done` event.",
+			"type": "object",
+			"properties": {
+				"agent": {
+					"enum": [
+						"scout",
+						"architect",
+						"auditor"
+					],
+					"type": "string"
+				},
+				"nodeId": {
+					"anyOf": [
+						{
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
+				"text": {
+					"type": "string"
+				},
+				"citations": {
+					"type": "array",
+					"items": {
+						"$ref": "#/definitions/FileRef"
+					}
+				},
+				"excerpts": {
+					"default": [],
+					"type": "array",
+					"items": {
+						"$ref": "#/definitions/Excerpt"
+					}
+				},
+				"model": {
+					"anyOf": [
+						{
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
+				"provider": {
+					"anyOf": [
+						{
+							"enum": [
+								"asi-one",
+								"fallback"
+							],
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					]
+				}
+			},
+			"required": [
+				"agent",
+				"text",
+				"citations"
+			]
+		},
 		"StageEvent": {
 			"title": "StageEvent",
 			"type": "object",
@@ -783,6 +853,16 @@
 					"anyOf": [
 						{
 							"$ref": "#/definitions/Analysis"
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
+				"answer": {
+					"anyOf": [
+						{
+							"$ref": "#/definitions/AskAnswer"
 						},
 						{
 							"type": "null"
@@ -1218,6 +1298,10 @@
 					"items": {
 						"$ref": "#/definitions/AskTurn"
 					}
+				},
+				"after": {
+					"default": -1,
+					"type": "integer"
 				}
 			},
 			"required": [
@@ -1261,6 +1345,44 @@
 								"llm_unavailable",
 								"llm_invalid_output",
 								"client_rate_limited"
+							],
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
+				"citations": {
+					"default": [],
+					"type": "array",
+					"items": {
+						"$ref": "#/definitions/FileRef"
+					}
+				},
+				"excerpts": {
+					"default": [],
+					"type": "array",
+					"items": {
+						"$ref": "#/definitions/Excerpt"
+					}
+				},
+				"model": {
+					"anyOf": [
+						{
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
+				"provider": {
+					"anyOf": [
+						{
+							"enum": [
+								"asi-one",
+								"fallback"
 							],
 							"type": "string"
 						},

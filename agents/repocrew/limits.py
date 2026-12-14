@@ -9,6 +9,8 @@ COLD_STARTS_PER_CLIENT = 5
 FORCE_RUNS_PER_CLIENT = 3
 CHAT_COLD_STARTS_PER_SENDER = 5
 QUESTIONS_PER_CLIENT = 20
+# Follow-up answers in flight at once (PRD 8.7 has no number; this only protects the LLM budget from bursts).
+MAX_CONCURRENT_ASKS = 8
 MAX_CONCURRENT_COLD_STARTS = 4
 DAILY_LLM_CALLS = 1500
 CONCURRENCY_RETRY_AFTER_SEC = 15
@@ -70,6 +72,7 @@ class Limits:
 		self.questions = SlidingWindow(QUESTIONS_PER_CLIENT, WINDOW_SEC, clock)
 		self.llm = DailyBudget(DAILY_LLM_CALLS, clock)
 		self.active_cold_starts = 0
+		self.active_asks = 0
 
 	def admit_cold_start(self, client: str, force: bool, llm_calls: int) -> int | None:
 		if self.active_cold_starts >= MAX_CONCURRENT_COLD_STARTS:
@@ -85,6 +88,21 @@ class Limits:
 
 	def release_cold_start(self) -> None:
 		self.active_cold_starts -= 1
+
+	def admit_question(self, client: str, llm_calls: int) -> int | None:
+		"""PRD 8.7: 20 questions per client per 10 minutes, inside the daily LLM budget. Release with `release_question`."""
+		if self.active_asks >= MAX_CONCURRENT_ASKS:
+			return CONCURRENCY_RETRY_AFTER_SEC
+		if not self.llm.can_spend(llm_calls):
+			return self.llm.seconds_until_reset()
+		if retry_after := self.questions.acquire(client):
+			return retry_after
+		self.active_asks += 1
+		self.llm.spend(llm_calls)
+		return None
+
+	def release_question(self) -> None:
+		self.active_asks -= 1
 
 	def admit_llm_work(self, llm_calls: int) -> int | None:
 		if not self.llm.can_spend(llm_calls):

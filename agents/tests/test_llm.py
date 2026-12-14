@@ -269,3 +269,38 @@ async def test_the_last_endpoint_failing_logs_no_switch(caplog):
 		await only.complete([{"role": "user", "content": "x"}], "Ok", SCHEMA, 50, parse_ok)
 	await only.aclose()
 	assert not [r for r in caplog.records if r.name == "repocrew.llm"]
+
+
+@respx.mock
+async def test_stream_text_hands_over_every_piece_in_order_without_a_json_schema(llm):
+	primary = respx.post(PRIMARY_URL).mock(return_value=sse("Requests enter through `src/flask/app.py`."))
+	pieces: list[str] = []
+	result = await llm.stream_text([{"role": "user", "content": "q"}], 300, pieces.append)
+	assert "".join(pieces) == result.value == "Requests enter through `src/flask/app.py`." and len(pieces) > 3
+	assert (result.provider, result.model) == ("asi-one", "asi1-mini")
+	body = json.loads(primary.calls.last.request.content)
+	assert "response_format" not in body and body["stream"] is True and body["enable_thinking"] is False
+
+
+@respx.mock
+async def test_stream_text_switches_only_before_the_first_piece(llm):
+	respx.post(PRIMARY_URL).mock(return_value=sse("late", first_delay=1.0))
+	respx.post(FALLBACK_URL).mock(return_value=sse("from the fallback"))
+	pieces: list[str] = []
+	result = await llm.stream_text([{"role": "user", "content": "q"}], 300, pieces.append)
+	assert (result.provider, "".join(pieces)) == ("fallback", "from the fallback")
+
+
+@respx.mock
+async def test_stream_text_that_breaks_midway_ends_with_an_error_instead_of_restarting(llm):
+	async def broken():
+		chunk = {"id": "c", "object": "chat.completion.chunk", "created": 0, "model": "m", "choices": [{"index": 0, "delta": {"content": "half an "}, "finish_reason": None}]}
+		yield f"data: {json.dumps(chunk)}\n\n".encode()
+		raise httpx.ReadError("connection reset")
+
+	respx.post(PRIMARY_URL).mock(return_value=httpx.Response(200, headers={"content-type": "text/event-stream"}, content=broken()))
+	fallback = respx.post(FALLBACK_URL).mock(return_value=sse("never used"))
+	pieces: list[str] = []
+	with pytest.raises(LLMError) as raised:
+		await llm.stream_text([{"role": "user", "content": "q"}], 300, pieces.append)
+	assert raised.value.code == "llm_unavailable" and pieces == ["half an "] and not fallback.called

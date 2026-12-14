@@ -193,6 +193,18 @@ class Analysis(Contract):
 		return values
 
 
+class AskAnswer(Contract):
+	"""The validated answer of a follow-up question (PRD V2-01), on the ask run's terminal `run` `done` event."""
+
+	agent: StageName
+	nodeId: str | None = None
+	text: str
+	citations: list[FileRef]
+	excerpts: list[Excerpt] = []
+	model: str | None = None
+	provider: Provider | None = None
+
+
 class StageEvent(Contract):
 	runId: str
 	seq: int
@@ -206,6 +218,7 @@ class StageEvent(Contract):
 	result: ScoutSummary | ArchitectureMap | AuditReport | None = None
 	runStatus: Literal["done", "partial", "failed"] | None = None
 	analysis: Analysis | None = None
+	answer: AskAnswer | None = None
 
 
 class ScoutRequest(Contract):
@@ -280,6 +293,8 @@ class AskRequest(Contract):
 	nodeId: str | None = None
 	question: str
 	history: list[AskTurn]
+	# Pull cursor: the specialist answers with everything after this chunk seq, so a retried pull never loses text.
+	after: int = -1
 
 
 class AskChunk(Contract):
@@ -288,6 +303,11 @@ class AskChunk(Contract):
 	text: str
 	done: bool
 	error: ErrorCode | None = None
+	# Set on the last chunk only: checked citations and the files Scout read just for this answer.
+	citations: list[FileRef] = []
+	excerpts: list[Excerpt] = []
+	model: str | None = None
+	provider: Provider | None = None
 
 
 class DuelVerdict(Contract):
@@ -373,6 +393,7 @@ CONTRACT_MODELS: tuple[type[Contract], ...] = (
 	AuditReport,
 	StageRecord,
 	Analysis,
+	AskAnswer,
 	StageEvent,
 	ScoutRequest,
 	ScoutResponse,

@@ -10,8 +10,11 @@ from pathlib import PurePosixPath
 
 from uagents import Agent, Context, Protocol
 
+from repocrew.ask import SCOUT_EXTRA_FILES, AskDesk
+from repocrew.cache import Cache
 from repocrew.config import Settings, load_settings, use_certifi_ca_bundle
 from repocrew.github import GitHub, GithubError, TreeEntry, Usage, check_repo
+from repocrew.llm import LLM, endpoints_from_env
 from repocrew.models import (
 	MAX_CITABLE_PATHS,
 	MAX_CITABLE_PATHS_JSON_BYTES,
@@ -20,8 +23,12 @@ from repocrew.models import (
 	MAX_EXCERPT_LINES,
 	MAX_EXCERPTS_TOTAL_JSON_BYTES,
 	MAX_TREE_SUMMARY_JSON_BYTES,
+	Analysis,
+	AskChunk,
+	AskRequest,
 	Coverage,
 	Excerpt,
+	GraphNode,
 	GithubUsage,
 	RepoMeta,
 	RepoRef,
@@ -322,6 +329,44 @@ async def scout(github: GitHub, repo: RepoRef, sha: str) -> RepoSnapshot:
 	)
 
 
+def extra_candidates(snapshot: RepoSnapshot, analysis: Analysis, node: GraphNode) -> list[str]:
+	"""PRD V2-01: up to 5 more files from the node's own folders that no excerpt covers yet. Only CITABLE PATHS qualify,
+	so the 8.2 tree filters (ignored folders, binaries, lock files) already apply, and every pick passes V1."""
+	folders = {str(PurePosixPath(ref.path).parent) for ref in node.files}
+	covered = {excerpt.path for excerpt in [*snapshot.excerpts, *analysis.excerpts]}
+	near = [path for path in snapshot.citablePaths if path not in covered and str(PurePosixPath(path).parent) in folders]
+	return sorted(near, key=lambda path: not is_code(path))[:SCOUT_EXTRA_FILES]
+
+
+async def read_more(github: GitHub, snapshot: RepoSnapshot, analysis: Analysis, node: GraphNode) -> list[Excerpt]:
+	"""Reads the extra files through the same raw client (host allowlist, same-host redirects, 512 KB cap). A file that
+	fails is skipped; the answer then rests on the excerpts and tree that are already there."""
+	owner, _, name = snapshot.repo.fullName.partition("/")
+	source = RepoRef(owner=owner, name=name)
+	paths = extra_candidates(snapshot, analysis, node)
+
+	async def one(path: str) -> tuple[str, str | None]:
+		try:
+			body = await github.raw(source, snapshot.repo.commitSha, path, MAX_EXCERPT_JSON_BYTES)
+		except GithubError:
+			return path, None
+		text = decode(body)
+		if text is not None and len(body) >= MAX_EXCERPT_JSON_BYTES:
+			text = text.rpartition("\n")[0]
+		return path, text
+
+	sources = {path: text for path, text in await asyncio.gather(*(one(path) for path in paths)) if text}
+	return build_excerpts([(path, "core") for path in paths], sources)
+
+
+def ask_llm() -> LLM | None:
+	"""Scout answers follow-up questions too (PRD V2-01). Without an LLM key it still scouts, and asks fail cleanly."""
+	try:
+		return LLM(*endpoints_from_env())
+	except RuntimeError:
+		return None
+
+
 def github_token(settings: Settings) -> str | None:
 	token = os.environ.get("GITHUB_TOKEN", "").strip() or None
 	if settings.profile == "prod" and not token:
@@ -390,6 +435,8 @@ async def answer(github: GitHub, request: ScoutRequest) -> ScoutResponse:
 
 def build_agent(settings: Settings) -> Agent:
 	github = GitHub(github_token(settings))
+	llm = ask_llm()
+	desk = AskDesk("scout", Cache(settings.cache_dir), llm, lambda snapshot, analysis, node: read_more(github, snapshot, analysis, node))
 	agent = specialist_agent("scout", settings)
 	protocol = Protocol(name="repocrew-scout", version="1.0.0")
 
@@ -397,9 +444,15 @@ def build_agent(settings: Settings) -> Agent:
 	async def handle(ctx: Context, sender: str, request: ScoutRequest) -> None:
 		await ctx.send(sender, await answer(github, request))
 
+	@protocol.on_message(AskRequest, replies=AskChunk)
+	async def handle_ask(ctx: Context, sender: str, request: AskRequest) -> None:
+		await ctx.send(sender, await desk.handle(request))
+
 	@agent.on_event("shutdown")
 	async def close(ctx: Context) -> None:
 		await github.aclose()
+		if llm:
+			await llm.aclose()
 
 	agent.include(protocol)
 	return agent

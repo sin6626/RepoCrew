@@ -4,9 +4,11 @@ from uagents import Agent, Context, Protocol
 
 from repocrew import prompts
 from repocrew.architect import answer_localize, translate_texts
+from repocrew.ask import AskDesk
+from repocrew.cache import Cache
 from repocrew.config import Settings, load_settings, use_certifi_ca_bundle
 from repocrew.llm import LLM, Completion, LLMError, endpoints_from_env, strict_json_schema
-from repocrew.models import AuditReport, AuditRequest, AuditResponse, Lang, LocalizeRequest, LocalizeResponse, RepoSnapshot
+from repocrew.models import AskChunk, AskRequest, AuditReport, AuditRequest, AuditResponse, Lang, LocalizeRequest, LocalizeResponse, RepoSnapshot
 from repocrew.runtime import specialist_agent, use_fresh_event_loop
 from repocrew.validate import localized_texts, repair_audit, with_texts
 
@@ -36,8 +38,13 @@ async def answer_audit(llm: LLM, request: AuditRequest) -> AuditResponse:
 
 def build_agent(settings: Settings) -> Agent:
 	llm = LLM(*endpoints_from_env())
+	desk = AskDesk("auditor", Cache(settings.cache_dir), llm)
 	agent = specialist_agent("auditor", settings)
 	protocol = Protocol(name="repocrew-auditor", version="1.0.0")
+
+	@protocol.on_message(AskRequest, replies=AskChunk)
+	async def handle_ask(ctx: Context, sender: str, request: AskRequest) -> None:
+		await ctx.send(sender, await desk.handle(request))
 
 	@protocol.on_message(AuditRequest, replies=AuditResponse)
 	async def handle_audit(ctx: Context, sender: str, request: AuditRequest) -> None:

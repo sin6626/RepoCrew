@@ -4,10 +4,14 @@ from dataclasses import replace
 from uagents import Agent, Context, Protocol
 
 from repocrew import prompts
+from repocrew.ask import AskDesk
+from repocrew.cache import Cache
 from repocrew.config import Settings, load_settings, use_certifi_ca_bundle
 from repocrew.llm import LLM, Completion, LLMError, endpoints_from_env, strict_json_schema, texts_schema
 from repocrew.models import (
 	ArchitectRequest,
+	AskChunk,
+	AskRequest,
 	ArchitectResponse,
 	ArchitectureMap,
 	Lang,
@@ -70,8 +74,13 @@ async def answer_localize(llm: LLM, request: LocalizeRequest) -> LocalizeRespons
 
 def build_agent(settings: Settings) -> Agent:
 	llm = LLM(*endpoints_from_env())
+	desk = AskDesk("architect", Cache(settings.cache_dir), llm)
 	agent = specialist_agent("architect", settings)
 	protocol = Protocol(name="repocrew-architect", version="1.0.0")
+
+	@protocol.on_message(AskRequest, replies=AskChunk)
+	async def handle_ask(ctx: Context, sender: str, request: AskRequest) -> None:
+		await ctx.send(sender, await desk.handle(request))
 
 	@protocol.on_message(ArchitectRequest, replies=ArchitectResponse)
 	async def handle_map(ctx: Context, sender: str, request: ArchitectRequest) -> None:

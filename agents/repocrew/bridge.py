@@ -7,7 +7,7 @@ from aiohttp import web
 from pydantic.v1 import ValidationError
 from uagents.utils import get_logger
 
-from repocrew.models import EventsResponse, RunRequest, RunResponse
+from repocrew.models import AskApiRequest, Contract, EventsResponse, JobResponse, RunRequest, RunResponse
 
 MAX_BODY_BYTES = 256 * 1024
 HOST = "127.0.0.1"
@@ -18,6 +18,8 @@ class RunService(Protocol):
 	async def request_run(self, request: RunRequest, client: str) -> RunResponse: ...
 
 	def events(self, run_id: str, after: int) -> EventsResponse | None: ...
+
+	async def request_ask(self, request: AskApiRequest, client: str) -> JobResponse: ...
 
 
 def bridge_secret() -> str:
@@ -34,7 +36,7 @@ def client_key(request: web.Request) -> str:
 	return request.headers.get("X-Client-IP") or request.headers.get("CF-Connecting-IP") or request.remote or "unknown"
 
 
-def reply(body: RunResponse | EventsResponse, status: int = 200) -> web.Response:
+def reply(body: Contract, status: int = 200) -> web.Response:
 	return web.Response(text=body.json(), status=status, content_type="application/json")
 
 
@@ -54,6 +56,14 @@ def make_app(service: RunService, secret: str) -> web.Application:
 			return reply(RunResponse(error="invalid_input"), status=400)
 		return reply(await service.request_run(run, client_key(request)))
 
+	async def ask(request: web.Request) -> web.Response:
+		"""PRD V2-01: returns `{ runId }` at once; the answer streams through the run's events as `message` chunks."""
+		try:
+			question = AskApiRequest.parse_raw(await request.read())
+		except ValidationError:
+			return reply(JobResponse(error="invalid_input"), status=400)
+		return reply(await service.request_ask(question, client_key(request)))
+
 	async def events(request: web.Request) -> web.Response:
 		try:
 			after = int(request.query.get("after", "-1"))
@@ -63,7 +73,7 @@ def make_app(service: RunService, secret: str) -> web.Application:
 		return web.json_response({"error": "not_found"}, status=404) if page is None else reply(page)
 
 	app = web.Application(client_max_size=MAX_BODY_BYTES, middlewares=[authenticate])
-	app.add_routes([web.post("/bridge/runs", runs), web.get("/bridge/runs/{runId}/events", events)])
+	app.add_routes([web.post("/bridge/runs", runs), web.post("/bridge/ask", ask), web.get("/bridge/runs/{runId}/events", events)])
 	return app
 
 

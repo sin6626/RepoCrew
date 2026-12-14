@@ -15,6 +15,20 @@ from repocrew.validate import localized_texts
 FIXTURES = Path(__file__).resolve().parents[2] / "shared" / "fixtures"
 
 
+# Follow-up answers (PRD V2-01) cite real flask paths, with a line range inside the snapshot's app.py excerpt.
+ASK_ANSWERS = {
+	"en": "Requests enter through `src/flask/app.py:104-143`, where the app object builds a request context and dispatches the view. The context itself lives in `src/flask/ctx.py`.",
+	"zh": "请求从 `src/flask/app.py:104-143` 进入，应用对象在这里创建请求上下文并分派视图函数。上下文本身定义在 `src/flask/ctx.py`。",
+	"ja": "リクエストは `src/flask/app.py:104-143` から入り、アプリがリクエストコンテキストを作ってビューを呼び出します。コンテキスト本体は `src/flask/ctx.py` にあります。",
+	"ko": "요청은 `src/flask/app.py:104-143`에서 들어오고, 앱 객체가 요청 컨텍스트를 만든 뒤 뷰를 호출합니다. 컨텍스트 자체는 `src/flask/ctx.py`에 있습니다.",
+}
+
+
+def ask_reply(body: dict) -> str:
+	lang = re.search(r"Target language code: (\w+)", body["messages"][0]["content"]).group(1)
+	return ASK_ANSWERS[lang]
+
+
 def reply_for(body: dict) -> dict:
 	system = body["messages"][0]["content"]
 	lang = re.search(r"Target language code: (\w+)", system).group(1)
@@ -33,12 +47,15 @@ def make_app(delay: float = 0.0, bad_json: bool = False, stall: float = 0.0) -> 
 	async def completions(request: web.Request) -> web.StreamResponse:
 		body = await request.json()
 		await asyncio.sleep(stall)
-		text = "{not json" if bad_json else json.dumps(reply_for(body), ensure_ascii=False)
+		# Follow-ups ask for plain text (no response_format) and stream in small pieces, like a real model.
+		ask = "response_format" not in body
+		text = ask_reply(body) if ask else "{not json" if bad_json else json.dumps(reply_for(body), ensure_ascii=False)
+		size = 24 if ask else 400
 		response = web.StreamResponse(headers={"Content-Type": "text/event-stream"})
 		await response.prepare(request)
-		for start in range(0, len(text), 400):
+		for start in range(0, len(text), size):
 			await asyncio.sleep(delay)
-			chunk = {"id": "fake", "object": "chat.completion.chunk", "created": 0, "model": body["model"], "choices": [{"index": 0, "delta": {"content": text[start : start + 400]}, "finish_reason": None}]}
+			chunk = {"id": "fake", "object": "chat.completion.chunk", "created": 0, "model": body["model"], "choices": [{"index": 0, "delta": {"content": text[start : start + size]}, "finish_reason": None}]}
 			await response.write(f"data: {json.dumps(chunk)}\n\n".encode())
 		await response.write(b"data: [DONE]\n\n")
 		return response

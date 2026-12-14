@@ -126,6 +126,30 @@ class LLM:
 			return Completion(value, endpoint.provider, endpoint.model, _elapsed_ms(started))
 		raise LLMError(code, endpoint.provider, endpoint.model, _elapsed_ms(started), reason)
 
+	async def stream_text(self, messages: list[dict], max_tokens: int, on_delta: Callable[[str], None]) -> Completion[str]:
+		"""Plain-text streaming for follow-up answers. The endpoint can only change before the first delta: text already
+		on screen cannot be taken back, so a failure after that ends the answer instead of restarting it elsewhere."""
+		started = time.monotonic()
+		reason = ""
+		for endpoint in self.endpoints:
+			delivered = False
+
+			def deliver(text: str) -> None:
+				nonlocal delivered
+				delivered = True
+				on_delta(text)
+
+			try:
+				text = await self._stream(endpoint, messages, None, None, max_tokens, deliver)
+			except _Unavailable as error:
+				reason = str(error)
+				if delivered:
+					raise LLMError("llm_unavailable", endpoint.provider, endpoint.model, _elapsed_ms(started), reason) from error
+				self._log_switch(endpoint, "llm_unavailable", reason)
+				continue
+			return Completion(text, endpoint.provider, endpoint.model, _elapsed_ms(started))
+		raise LLMError("llm_unavailable", endpoint.provider, endpoint.model, _elapsed_ms(started), reason)
+
 	def _log_switch(self, failed: Endpoint, code: ErrorCode, reason: str) -> None:
 		"""A silent switch would hide a broken primary behind a healthy Fallback (every StageRecord just says "fallback")."""
 		following = self.endpoints[self.endpoints.index(failed) + 1 :]
@@ -136,29 +160,35 @@ class LLM:
 		reason = _KEY_LIKE.sub("[redacted]", reason)
 		LOGGER.warning("%s model %s failed (%s: %s); switching to %s model %s", failed.provider, failed.model, code, reason, following[0].provider, following[0].model)
 
-	async def _stream(self, endpoint: Endpoint, messages: list[dict], schema_name: str, schema: dict, max_tokens: int) -> str:
+	async def _stream(
+		self,
+		endpoint: Endpoint,
+		messages: list[dict],
+		schema_name: str | None,
+		schema: dict | None,
+		max_tokens: int,
+		on_delta: Callable[[str], None] | None = None,
+	) -> str:
 		client = self.clients[endpoint.provider]
 		deadline = time.monotonic() + self.first_token_timeout
 		stream = None
+		options: dict = {"model": endpoint.model, "messages": messages, "stream": True, "max_tokens": max_tokens, "extra_body": endpoint.extra_body}
+		if schema is not None:
+			options["response_format"] = {"type": "json_schema", "json_schema": {"name": schema_name, "strict": True, "schema": schema}}
 		try:
-			stream = await asyncio.wait_for(
-				client.chat.completions.create(
-					model=endpoint.model,
-					messages=messages,
-					stream=True,
-					max_tokens=max_tokens,
-					response_format={"type": "json_schema", "json_schema": {"name": schema_name, "strict": True, "schema": schema}},
-					extra_body=endpoint.extra_body,
-				),
-				timeout=self.first_token_timeout,
-			)
+			stream = await asyncio.wait_for(client.chat.completions.create(**options), timeout=self.first_token_timeout)
 			chunks = stream.__aiter__()
 			parts: list[str] = []
 			while not parts:
 				chunk = await asyncio.wait_for(chunks.__anext__(), timeout=max(deadline - time.monotonic(), 0.001))
 				parts += _content(chunk)
+			for part in parts if on_delta else ():
+				on_delta(part)
 			async for chunk in chunks:
-				parts += _content(chunk)
+				fresh = _content(chunk)
+				parts += fresh
+				for part in fresh if on_delta else ():
+					on_delta(part)
 			return "".join(parts)
 		except TimeoutError as error:
 			raise _Unavailable(f"no first token within {self.first_token_timeout:g}s") from error

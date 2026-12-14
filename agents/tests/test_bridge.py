@@ -11,7 +11,7 @@ from repocrew.cache import Cache
 from repocrew.coordinator import Orchestrator, RunRegistry, Service
 from repocrew.github import GitHub
 from repocrew.limits import Limits
-from repocrew.models import RunResponse
+from repocrew.models import AskChunk, JobResponse, RunResponse
 
 SECRET = "test-bridge-secret"
 AUTH = {"X-Bridge-Secret": SECRET}
@@ -24,10 +24,15 @@ WORKER_IP = "2a06:98c0:3600::103"
 class Recorder:
 	def __init__(self):
 		self.clients: list[str] = []
+		self.questions: list = []
 
 	async def request_run(self, request, client):
 		self.clients.append(client)
 		return RunResponse(runId="run_recorded")
+
+	async def request_ask(self, request, client):
+		self.questions.append((request, client))
+		return JobResponse(runId="run_asked")
 
 	def events(self, run_id, after):
 		return None
@@ -183,3 +188,46 @@ async def test_bridge_serves_on_loopback_and_a_taken_port_fails_fast():
 		assert response.json()["runId"] == "run_recorded"
 	finally:
 		await bridge.stop()
+
+
+ASK = {"repo": "pallets/flask", "sha": SHA, "lang": "en", "agent": "architect", "question": "Why?", "history": []}
+
+
+async def test_ask_route_needs_the_secret_bounds_the_body_and_checks_the_agent():
+	recorder = Recorder()
+	client = await client_for(recorder)
+	try:
+		assert (await client.post("/bridge/ask", json=ASK)).status == 401
+		assert (await client.post("/bridge/ask", json=ASK, headers={"X-Bridge-Secret": "wrong"})).status == 401
+		big = await client.post("/bridge/ask", data=json.dumps({**ASK, "question": "x" * MAX_BODY_BYTES}), headers=AUTH)
+		assert big.status == 413
+		for bad in ({**ASK, "agent": "coordinator"}, {**ASK, "lang": "fr"}, {k: v for k, v in ASK.items() if k != "question"}):
+			rejected = await client.post("/bridge/ask", json=bad, headers=AUTH)
+			assert (rejected.status, (await rejected.json())["error"]) == (400, "invalid_input")
+		assert recorder.questions == []
+		accepted = await client.post("/bridge/ask", json=ASK, headers={**AUTH, "CF-Connecting-IP": WORKER_IP, "X-Client-IP": "198.51.100.4"})
+		assert (accepted.status, (await accepted.json())["runId"]) == (200, "run_asked")
+		(request, key), = recorder.questions
+		assert key == "198.51.100.4" and request.agent == "architect"
+	finally:
+		await client.close()
+
+
+async def test_ask_route_answers_through_the_real_service(service, flask_snapshot):
+	service.cache.put_snapshot(flask_snapshot)
+
+	async def finished(stage, message, response_type):
+		return AskChunk(runId=message.runId, seq=0, text="See `src/flask/app.py`.", done=True)
+
+	service.asks.request = finished
+	client = await client_for(service)
+	try:
+		unknown = await client.post("/bridge/ask", json={**ASK, "sha": "deadbeef" * 5}, headers=AUTH)
+		assert (unknown.status, (await unknown.json())["error"]) == (200, "invalid_input")
+		limited = None
+		for _ in range(21):
+			limited = await (await client.post("/bridge/ask", json={**ASK, "agent": "scout"}, headers={**AUTH, "X-Client-IP": "203.0.113.5"})).json()
+		assert limited["error"] == "client_rate_limited" and limited["retryAfterSec"] > 0
+	finally:
+		await client.close()
+		await service.drain()

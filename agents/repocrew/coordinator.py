@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from uagents import Agent, Context, Model
 
+from repocrew.ask import AskService
 from repocrew.bridge import Bridge, bridge_secret
 from repocrew.cache import Cache, kv_from_env, repo_key
 from repocrew.chat import Chat, telemetry_from_env
@@ -24,12 +25,14 @@ from repocrew.models import (
 	ArchitectRequest,
 	ArchitectResponse,
 	ArchitectureMap,
+	AskApiRequest,
 	AuditReport,
 	AuditRequest,
 	AuditResponse,
 	ErrorCode,
 	EventsResponse,
 	Excerpt,
+	JobResponse,
 	Lang,
 	LocalizeRequest,
 	LocalizeResponse,
@@ -345,9 +348,13 @@ class Service:
 		self.limits = limits
 		self.flights: dict[tuple[str, str, Lang], Flight] = {}
 		self.forced: set[asyncio.Task] = set()
+		self.asks = AskService(cache, registry, limits, orchestrator.request)
 
 	async def drain(self) -> None:
-		await asyncio.gather(*(flight.task for flight in list(self.flights.values())), *self.forced)
+		await asyncio.gather(*(flight.task for flight in list(self.flights.values())), *self.forced, *self.asks.tasks)
+
+	async def request_ask(self, request: AskApiRequest, client: str) -> JobResponse:
+		return await self.asks.ask(request, client)
 
 	def events(self, run_id: str, after: int) -> EventsResponse | None:
 		log = self.registry.get(run_id)
