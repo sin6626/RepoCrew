@@ -240,6 +240,7 @@
 		- 报告写明：structured output 能否与 `stream=True` 共存；`asi1-mini` 和 `asi1` 各在 4 个预设上跑 2 次的严格 JSON 合格率；首 token 时延和输出速率的 p50 与 p95。
 		- 选定的模型写进 `TechStack.md` 3.6；`PRD.md` 5.5 数值回写，修订记录登记一行。
 		- 4 个预设的 `Scout` 用只读 Token 跑通；`pallets/flask` 的真实 `Architect` 和 `Auditor` 输出通过校验；`expressjs/express` 的 dev 冷启动跑通。
+		- V3-M1 的延后实测（Advisor (d) R1）：真实 `Auditor` 对 3 组 `DUEL_PRESETS` 各出 4 语结论，记录每次是否通过 `validate_verdict`，重点看中日韩结论因保留英文项目名和路径而被 `language_ok` 误判为 `llm_invalid_output` 的比例；结论人工读一遍再进 dev 缓存。
 
 - [ ] **G-B** `[Main]` 生产骨架、G2 与 G3（原 T12 和 T13）
 	- 触发：Sin 放行生产部署，Cloudflare 资源与 `sudo` 到位。

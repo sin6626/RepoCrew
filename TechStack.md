@@ -132,6 +132,8 @@ RepoCrew/
 
 开发期跑出的结果只落在 dev 缓存目录，永远不会进入生产缓存，也就不会被当作预设回放给评委（PRD 5.8 不可覆盖）。
 
+端口可以单独覆写，默认值不变：`REPOCREW_COORDINATOR_PORT`、`REPOCREW_SCOUT_PORT`、`REPOCREW_ARCHITECT_PORT`、`REPOCREW_AUDITOR_PORT`、`REPOCREW_BRIDGE_PORT`。写进环境文件，4 个进程读同一份，`Coordinator` 的 resolver 和专家监听的端口才一致。用途是避让被别的服务占住的端口，例如 Mac Mini 上 ShipRoast 占着 8001。值不是合法端口时 Agent 拒绝启动。
+
 ### 3.3 桥接服务用 aiohttp，不用 uAgents REST
 
 uAgents 的 `on_rest_get` 和 `on_rest_post` 满足不了 PRD 5.1 的桥接要求：
@@ -152,7 +154,14 @@ uAgents 的 `on_rest_get` 和 `on_rest_post` 满足不了 PRD 5.1 的桥接要�
 | `POST /bridge/ask`（v2） | `POST /api/ask` |
 | `POST /bridge/duel`（v3） | `POST /api/duel` |
 
-每个请求必须带正确的 `X-Bridge-Secret`，否则返回 401。限额的键取请求头 `CF-Connecting-IP`。
+每个请求必须带正确的 `X-Bridge-Secret`，否则返回 401。限额的键先取 `X-Client-IP`（Pages Functions 从 `CF-Connecting-IP` 抄写，因为跨 zone 子请求可能把 `CF-Connecting-IP` 改写成固定地址），再取 `CF-Connecting-IP`，最后取对端地址。IPv6 按 /64 归桶。Pages Functions 只转发 `Content-Type` 为 `application/json` 的 POST，其余返回 415，跨站页面借访客 IP 发简单请求的路就断了。
+
+限额与 PRD 8.7 的差异（实现以 `agents/repocrew/limits.py` 为准）：
+
+- 追问另有全局并发 8 个。
+- Repo Duel（v3）：每个 client 每 10 分钟 45 次 duel 请求，不论是否命中缓存，挂到在飞 duel 的请求不计；其中需要 LLM 的结论每 10 分钟 10 次，全局并发 4 个，同时受每日 LLM 预算约束。
+- `localize` 和 `retry: "auditor"` 只扣每日预算，不按 client 计数。
+- `RunRegistry` 全局最多保留 2000 个 run（每个保留 10 分钟）。达到上限时拒绝新建任何 run，返回 `client_rate_limited` 和 15 秒等待；缓存结果照常返回。
 
 ### 3.4 launchd
 
@@ -167,6 +176,9 @@ uAgents 的 `on_rest_get` 和 `on_rest_post` 满足不了 PRD 5.1 的桥接要�
 
 - 权威缓存放 `REPOCREW_CACHE_DIR`。生产默认 `~/Library/Application Support/RepoCrew/cache`，在所有工作树之外；开发默认 `agents/.cache/`，已在 `.gitignore`。一个键一个 JSON 文件，键名里的 `/`、`@`、`:` 转义后做文件名。
 - `head:` 的 10 分钟过期用文件修改时间判断。
+- `latest:` 只向前移动：写入的分析是本机最近一次解析到的 HEAD（不论 `head:` 是否过期），或者还不知道 HEAD 且该语种还没有指针时才移动，KV 里的指针同步。旧分享链接换新语言生成的分析照常按 `sha` 可读，但不会把指针拉回旧 commit。
+- Repo Duel 结论存本机 `duel:{a}@{shaA}:vs:{b}@{shaB}:{lang}`，按有序对存，第一份结论保留，不进 KV。
+- 编码后的文件名超过 180 字节时改用 `sha256-<键的哈希>`，两个长仓库名组成的 duel 键不再触发 `OSError(63)`。
 - 不引入 SQLite 或 Redis。键量在几百到几千个，文件够用。
 - KV 由 `Coordinator` 用 `httpx` 调 Cloudflare REST API 写入：`PUT /accounts/{account_id}/storage/kv/namespaces/{namespace_id}/values/{key}`。
 
@@ -217,8 +229,9 @@ uAgents 的 `on_rest_get` 和 `on_rest_post` 满足不了 PRD 5.1 的桥接要�
 | `REPOCREW_PYTHON` | `ops/run-agent.sh` | 覆盖 Python 解释器路径 |
 | `COORDINATOR_SEED`、`SCOUT_SEED`、`ARCHITECT_SEED`、`AUDITOR_SEED` | 对应 Agent | seed，不入库，不打印 |
 | `GITHUB_TOKEN` | `Scout`、`Coordinator` | 只读公开仓库的 fine-grained token |
-| `ASI_ONE_API_KEY`、`ASI_ONE_BASE_URL`、`ASI_ONE_MODEL` | `Architect`、`Auditor` | ASI:One 的 Key、端点和模型名 |
-| `FALLBACK_API_KEY`、`FALLBACK_BASE_URL`、`FALLBACK_MODEL` | `Architect`、`Auditor` | Fallback 的 Key、端点和模型名 |
+| `ASI_ONE_API_KEY`、`ASI_ONE_BASE_URL`、`ASI_ONE_MODEL` | `Architect`、`Auditor`、`Scout` | ASI:One 的 Key、端点和模型名。`Scout` 自 v2 起为回答追问（V2-01）也读 |
+| `FALLBACK_API_KEY`、`FALLBACK_BASE_URL`、`FALLBACK_MODEL` | `Architect`、`Auditor`、`Scout` | Fallback 的 Key、端点和模型名，读取方同上 |
+| `REPOCREW_COORDINATOR_PORT`、`REPOCREW_SCOUT_PORT`、`REPOCREW_ARCHITECT_PORT`、`REPOCREW_AUDITOR_PORT`、`REPOCREW_BRIDGE_PORT` | 全部 Agent | 可选，单独覆写端口，见 3.2.1 |
 | `BRIDGE_SECRET` | `Coordinator`、Pages Functions | 桥接共享密钥 |
 | `CF_ACCOUNT_ID`、`CF_KV_NAMESPACE_ID`、`CF_KV_API_TOKEN` | `Coordinator` | KV 写入 |
 | `MS_PROJECT_ID`、`MS_INGEST_KEY` | `Coordinator` | Merry Shipmas 遥测 |
