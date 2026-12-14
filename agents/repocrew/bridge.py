@@ -1,4 +1,5 @@
 import hmac
+import ipaddress
 import os
 import socket
 from typing import Protocol
@@ -35,7 +36,21 @@ def client_key(request: web.Request) -> str:
 	# Behind Pages Functions the peer is always cloudflared, so the browser IP only survives in headers. Pages copies it
 	# into X-Client-IP because Cloudflare may rewrite CF-Connecting-IP on cross-zone subrequests to one fixed address.
 	# Only requests with the bridge secret get here, so neither header can come from a browser.
-	return request.headers.get("X-Client-IP") or request.headers.get("CF-Connecting-IP") or request.remote or "unknown"
+	return address_bucket(request.headers.get("X-Client-IP") or request.headers.get("CF-Connecting-IP") or request.remote or "unknown")
+
+
+def address_bucket(address: str) -> str:
+	"""IPv6 clients share one key per /64: a single home or mobile network hands out 2^64 addresses, enough to step past
+	any per-address window. IPv4 (also IPv4-mapped IPv6) stays per address; anything unparsable is kept as it is."""
+	try:
+		ip = ipaddress.ip_address(address.strip())
+	except ValueError:
+		return address
+	if isinstance(ip, ipaddress.IPv6Address):
+		if ip.ipv4_mapped:
+			return str(ip.ipv4_mapped)
+		return str(ipaddress.ip_network(f"{ip}/64", strict=False))
+	return str(ip)
 
 
 def reply(body: Contract, status: int = 200) -> web.Response:

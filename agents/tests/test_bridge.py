@@ -6,7 +6,7 @@ import httpx
 import pytest
 from aiohttp import test_utils
 
-from repocrew.bridge import MAX_BODY_BYTES, Bridge, bridge_secret, make_app
+from repocrew.bridge import MAX_BODY_BYTES, Bridge, address_bucket, bridge_secret, make_app
 from repocrew.cache import Cache
 from repocrew.coordinator import Orchestrator, RunRegistry, Service
 from repocrew.github import GitHub
@@ -269,3 +269,23 @@ async def test_duel_route_reaches_the_real_service(service):
 	finally:
 		await client.close()
 		await service.drain()
+
+
+
+def test_ipv6_clients_share_one_bucket_per_64():
+	assert address_bucket("2001:db8:1:2:aaaa::1") == address_bucket("2001:db8:1:2:ffff:ffff:ffff:ffff") == "2001:db8:1:2::/64"
+	assert address_bucket("2001:db8:1:3::1") == "2001:db8:1:3::/64"
+	assert address_bucket("198.51.100.4") == "198.51.100.4"
+	assert address_bucket("::ffff:198.51.100.4") == "198.51.100.4"
+	assert address_bucket("unknown") == "unknown" and address_bucket("not-an-ip") == "not-an-ip"
+
+
+async def test_one_ipv6_network_rotating_addresses_stays_in_one_window():
+	recorder = Recorder()
+	client = await client_for(recorder)
+	try:
+		for host in ("1", "2", "ffff:ffff:ffff:ffff"):
+			await client.post("/bridge/duel", json=DUEL, headers={**AUTH, "CF-Connecting-IP": WORKER_IP, "X-Client-IP": f"2001:db8:aa:bb::{host}" if ":" not in host else f"2001:db8:aa:bb:{host}"})
+		assert {key for _, key in recorder.duels} == {"2001:db8:aa:bb::/64"}
+	finally:
+		await client.close()
