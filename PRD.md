@@ -20,6 +20,7 @@
 | v0.1 | 2026-12-13 | 初稿，commit `8781ea9` |
 | v1.0 | 2026-12-13 | 落地 Advisor (0) 的 B1 到 B11 和 3 条提醒，归档 Q1 到 Q10 的拍板结果，冻结 |
 | v1.0.1 | 2026-12-15 | 校准：按闸门 G-A 的真实 `asi1-mini` 实测回写 5.5 的时延、超时和首 token 规则（`.workflow/gates/ga-live-probe.md`） |
+| v1.1 | 2026-12-15 | 按外部选手反馈（单文件 Fetch.ai Agent 仓库被判 `repo_no_code`）：`repo_no_code` 门槛从 3 个源码文件降为 1 个；V4 新增 1 到 2 个源码文件的极小仓库档 |
 
 ## 1. 产品概述
 
@@ -407,7 +408,7 @@ prompt 构造规则：
 | V1 | 每个 `FileRef.path` 必须在 `RepoSnapshot.citablePaths` 中，大小写敏感，完全相等 |
 | V2 | 带行号的 `FileRef` 必须落在同路径某个 `Excerpt` 的 `startLine` 到 `endLine` 之内。不通过时只去掉行号，降级为纯路径引用 |
 | V3 | `GraphEdge.from`、`GraphEdge.to`、`TourStep.focusNodeIds` 和 `TourStep.focusEdgeIds` 必须指向已存在的 id |
-| V4 | 数量约束：节点 5 到 10 个，连线 4 到 24 条；`keptFiles` 少于 15 时，节点 3 到 10 个，连线 2 到 24 条。导览恰好 5 步。发现 3 到 6 条，至少 1 条 highlight 和 1 条 risk |
+| V4 | 数量约束：节点 5 到 10 个，连线 4 到 24 条；`keptFiles` 少于 15 时，节点 3 到 10 个，连线 2 到 24 条；只有 1 到 2 个源码文件时，节点 1 到 10 个（同一文件可按职责拆成多个节点，各引用不同的真实行段），2 个及以上节点时连线至少 1 条。导览恰好 5 步，节点可重复聚焦。发现 3 到 6 条，至少 1 条 highlight 和 1 条 risk |
 | V5 | 语言比例检查，按整份输出计算，规则见 7.4。不做单项丢弃 |
 | V6 | 按以下顺序修复，修复后再查 V3 和 V4 |
 | V7 | LLM 不输出 URL。GitHub 链接由服务端拼接：`https://github.com/<owner>/<repo>/blob/<commitSha>/<path>#L<start>-L<end>` |
@@ -463,7 +464,7 @@ stateDiagram-v2
 | `invalid_input` | 输入解析不出 GitHub 仓库 | 输入框下方提示支持的格式 | 改输入，前端不发请求 |
 | `repo_not_found` | GitHub 返回 404，包括私有仓库 | 仓库不存在或不是公开仓库 | 改地址，或点预设仓库 |
 | `repo_empty` | GitHub commits 接口返回 409 | 仓库为空 | 改地址 |
-| `repo_no_code` | `/languages` 为空，或可分析的源码文件少于 3 个（定义见 8.2）。在 `Scout` 阶段短路，不调 LLM | 这个仓库没有可分析的源码 | 改地址，或点预设仓库 |
+| `repo_no_code` | `/languages` 为空，或一个可分析的源码文件都没有（定义见 8.2）。在 `Scout` 阶段短路，不调 LLM | 这个仓库没有可分析的源码 | 改地址，或点预设仓库 |
 | `github_rate_limited` | GitHub 返回 403 或 429，且带限流响应头 | 有缓存时进入 `stale`；没缓存时显示恢复时间（取自 `x-ratelimit-reset`） | 用旧结果，或点预设仓库 |
 | `github_unavailable` | GitHub 返回 5xx 或网络错误 | 同 `github_rate_limited`，不显示恢复时间 | **重试** |
 | `backend_unavailable` | Pages Functions 5 秒内连不上 `Coordinator`，或 Tunnel 返回错误 | 分析服务暂时离线，预设和已缓存结果照常可看 | 点预设仓库，稍后 **重试** |
@@ -817,7 +818,7 @@ v3 限时 1 天，范围收缩为两画布并排、两个代码计算维度和�
 - 锁文件：`pnpm-lock.yaml`、`package-lock.json`、`yarn.lock`、`Cargo.lock`、`poetry.lock`、`go.sum`。
 - 二进制、图片、音视频、字体、压缩的 `*.min.js`，以及大于 512 KB 的文件。
 
-可分析的源码文件，指没被忽略、且扩展名不属于文档和数据类的文件。文档和数据类扩展名为 `.md`、`.mdx`、`.txt`、`.rst`、`.adoc`、`.json`、`.yaml`、`.yml`、`.toml`、`.csv`。可分析的源码文件少于 3 个，或 `/languages` 为空，`Scout` 返回 `repo_no_code`。
+可分析的源码文件，指没被忽略、且扩展名不属于文档和数据类的文件。文档和数据类扩展名为 `.md`、`.mdx`、`.txt`、`.rst`、`.adoc`、`.json`、`.yaml`、`.yml`、`.toml`、`.csv`。一个可分析的源码文件都没有，或 `/languages` 为空，`Scout` 返回 `repo_no_code`。单文件仓库（例如只有一个 `agent.py` 的 Fetch.ai Agent）照常分析。
 
 按以下优先级挑选源码片段：
 
