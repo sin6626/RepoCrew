@@ -4,6 +4,7 @@ import { BADGE_MAX_BYTES, badgeText, escapeXml, findCounts, renderBadge } from "
 import type { KvRead } from "../../functions/_lib/kv";
 import { escapeAttribute, findAnalysis, ogLang, ogTags, ogText, rewritable } from "../../functions/_lib/og";
 import { acceptsBody } from "../../functions/_lib/request";
+import staticHeaders from "../../public/_headers?raw";
 import { LANGS } from "./i18n";
 import { flask } from "./testFixtures";
 
@@ -133,5 +134,16 @@ describe("bridge POST bodies (Advisor R5)", () => {
 			expect(acceptsBody("POST", type)).toBe(false);
 		}
 		expect(acceptsBody("GET", null)).toBe(true);
+	});
+});
+
+describe("static headers (web/public/_headers)", () => {
+	it("lets only this site and the Merry Shipmas preview frame the pages", () => {
+		const rules = staticHeaders.split("\n").map((line) => line.trim());
+		expect(rules[0]).toBe("/*");
+		expect(rules).toContain("Content-Security-Policy: frame-ancestors 'self' https://app.merryshipmas.com");
+		expect(staticHeaders).not.toMatch(/X-Frame-Options/i);
+		expect(rules).toContain("X-Content-Type-Options: nosniff");
+		expect(rules).toContain("Referrer-Policy: strict-origin-when-cross-origin");
 	});
 });
