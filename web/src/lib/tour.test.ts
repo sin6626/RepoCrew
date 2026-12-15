@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { AUTOPLAY_INTERVAL_MS, IDLE_TOUR, TourController, canGoBack, canGoForward, currentStep, tourReducer } from "./tour";
+import type { ArchitectureMap } from "./contract.gen";
+import { computeMapMetrics } from "./duel";
+import { buildGraph } from "./graph";
 import { flask } from "./testFixtures";
 
 const viewport = { x: -120, y: 40, zoom: 0.8 };
@@ -80,5 +83,41 @@ describe("TourController", () => {
 		expect(tour.getSnapshot()).toEqual(IDLE_TOUR);
 		expect(clock.running()).toBe(false);
 		expect(listener).toHaveBeenCalledTimes(4);
+	});
+});
+
+describe("a single-file repository map (README.md and agent.py)", () => {
+	const fileRef = (startLine: number, endLine: number) => ({ path: "agent.py", startLine, endLine });
+	const tinyMap = (modules: number): ArchitectureMap => {
+		const ids = ["messages", "agent-setup", "quotes"].slice(0, modules);
+		const ranges: [number, number][] = [[1, 6], [9, 15], [18, 20]];
+		return {
+			headline: "A single-file Fetch.ai agent that answers with quotes.",
+			nodes: ids.map((id, i) => ({ id, kind: "service", label: id, summary: `The ${id} part of agent.py.`, files: [fileRef(...ranges[i])] })),
+			edges: ids.slice(1).map((id, i) => ({ id: `e${i + 1}`, from: ids[i], to: id, kind: "calls", label: "uses", evidence: [{ path: "agent.py" }] })),
+			tour: [1, 2, 3, 4, 5].map((index) => ({ index: index as 1 | 2 | 3 | 4 | 5, title: `Step ${index}`, narration: "Read this part of the agent.", focusNodeIds: [ids[(index - 1) % modules]], focusEdgeIds: [] })),
+		};
+	};
+
+	it.each([3, 1])("lays out %i module(s) of one file and walks all 5 tour steps", (modules) => {
+		const map = tinyMap(modules);
+		const graph = buildGraph({ map });
+		expect(graph.nodes).toHaveLength(modules);
+		expect(graph.edges).toHaveLength(modules - 1);
+		expect(new Set(graph.nodes.map((node) => `${node.position.x},${node.position.y}`)).size).toBe(modules);
+		expect(graph.neighborhood("messages").nodeIds.has("messages")).toBe(true);
+		let state = tourReducer(IDLE_TOUR, { type: "enter", viewport: { x: 0, y: 0, zoom: 1 } });
+		const seen: string[][] = [];
+		for (let step = 1; step <= 5; step += 1) {
+			seen.push(currentStep(map, state)!.focusNodeIds);
+			state = tourReducer(state, { type: "next" });
+		}
+		expect(seen.flat().every((id) => map.nodes.some((node) => node.id === id))).toBe(true);
+		expect(state.step).toBe(5);
+	});
+
+	it("computes the duel metrics of a one-file map without dividing by zero", () => {
+		expect(computeMapMetrics(tinyMap(3))).toEqual({ nodeCount: 3, edgeCount: 2, couplingRatio: 0.67, maxInDegree: 1, maxOutDegree: 1, cycleCount: 0 });
+		expect(computeMapMetrics(tinyMap(1))).toEqual({ nodeCount: 1, edgeCount: 0, couplingRatio: 0, maxInDegree: 0, maxOutDegree: 0, cycleCount: 0 });
 	});
 });

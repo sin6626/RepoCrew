@@ -38,6 +38,7 @@ from repocrew.models import (
 	json_bytes,
 )
 from repocrew.lang import stage_line
+from repocrew.validate import is_code
 from repocrew.runtime import specialist_agent, use_fresh_event_loop
 
 IGNORED_DIRS = frozenset({"node_modules", "vendor", "dist", "build", "out", "target", ".next", "coverage", "__pycache__"})
@@ -52,7 +53,6 @@ BINARY_EXTENSIONS = frozenset(
 		".pdf", ".db", ".sqlite", ".parquet",
 	}
 )
-DOC_EXTENSIONS = frozenset({".md", ".mdx", ".txt", ".rst", ".adoc", ".json", ".yaml", ".yml", ".toml", ".csv"})
 MANIFESTS = (
 	"package.json", "pnpm-workspace.yaml", "pyproject.toml", "setup.py", "requirements.txt", "Cargo.toml", "go.mod",
 	"pom.xml", "build.gradle", "build.gradle.kts", "Gemfile", "composer.json", "Dockerfile", "docker-compose.yml",
@@ -64,7 +64,8 @@ PERIPHERAL_DIRS = frozenset(
 	{"test", "tests", "__tests__", "spec", "specs", "example", "examples", "docs", "doc", "fixtures", "benchmark", "benchmarks", "e2e"}
 )
 MAX_FILE_BYTES = 512 * 1024
-MIN_CODE_FILES = 3
+# One real source file is enough (a single-file Fetch.ai agent is a common hackathon repository); none is repo_no_code.
+MIN_CODE_FILES = 1
 PICKS = {"manifest": 4, "readme": 1, "entry": 8, "config": 4}
 FETCH_CONCURRENCY = 16
 TREE_FOLD_DEPTHS = (3, 2, 1)
@@ -81,11 +82,6 @@ def is_kept(entry: TreeEntry) -> bool:
 	if path.name.endswith(".min.js") or path.suffix.lower() in BINARY_EXTENSIONS:
 		return False
 	return entry.size <= MAX_FILE_BYTES
-
-
-def is_code(path: str) -> bool:
-	suffix = PurePosixPath(path).suffix.lower()
-	return bool(suffix) and suffix not in DOC_EXTENSIONS
 
 
 def is_peripheral(path: str) -> bool:

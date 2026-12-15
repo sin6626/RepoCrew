@@ -20,9 +20,11 @@ from repocrew.models import (
 	RepoSnapshot,
 )
 from repocrew.runtime import specialist_agent, use_fresh_event_loop
-from repocrew.validate import InvalidOutput, checked_texts, localized_texts, repair_map, with_texts
+from repocrew.validate import InvalidOutput, checked_texts, is_tiny, localized_texts, repair_map, with_texts
 
 MAP_SCHEMA = item_bounds(strict_json_schema(ArchitectureMap), nodes=(3, 10), edges=(2, 24), tour=(5, 5))
+# A repository with 1 or 2 source files may map to a single module with no connection; the tour keeps its 5 steps.
+TINY_MAP_SCHEMA = item_bounds(strict_json_schema(ArchitectureMap), nodes=(1, 10), edges=(0, 24), tour=(5, 5))
 # G-A: ASI:One's strict mode pretty-prints JSON, so a real map ran to 10 to 13.5k characters and 2500 tokens cut it off.
 MAP_MAX_TOKENS = 8000
 LOCALIZE_MAX_TOKENS = 6000
@@ -32,7 +34,8 @@ async def generate_map(llm: LLM, snapshot: RepoSnapshot, lang: Lang) -> Completi
 	def parse(text: str) -> ArchitectureMap:
 		return repair_map(ArchitectureMap.parse_raw(text), snapshot, lang).value
 
-	return await llm.complete(prompts.architect_messages(snapshot, lang), "ArchitectureMap", MAP_SCHEMA, MAP_MAX_TOKENS, parse)
+	schema = TINY_MAP_SCHEMA if is_tiny(snapshot) else MAP_SCHEMA
+	return await llm.complete(prompts.architect_messages(snapshot, lang), "ArchitectureMap", schema, MAP_MAX_TOKENS, parse)
 
 
 async def translate_texts(llm: LLM, texts: dict[str, str], from_lang: Lang, lang: Lang) -> Completion[dict[str, str]]:

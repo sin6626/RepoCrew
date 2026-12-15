@@ -2,7 +2,7 @@ import json
 import secrets
 
 from repocrew.models import Analysis, ArchitectureMap, AskTurn, AuditReport, DuelMetrics, DuelRequest, Excerpt, GraphNode, Lang, RepoSnapshot, StageName
-from repocrew.validate import cited_refs
+from repocrew.validate import cited_refs, is_tiny
 
 LANGUAGE_NAMES: dict[Lang, str] = {
 	"en": "English",
@@ -80,7 +80,12 @@ def _messages(task: str, snapshot: RepoSnapshot, lang: Lang) -> list[dict]:
 	]
 
 
+_TINY_HINT = """- This repository has only 1 or 2 source files. Split them by responsibility into 2 to 5 modules that cite different real line ranges of the same files. Never cite a path outside CITABLE PATHS to make more modules. A single module needs no edges; the tour still has 5 steps and may focus a module again."""
+
+
 def architect_messages(snapshot: RepoSnapshot, lang: Lang) -> list[dict]:
+	if is_tiny(snapshot):
+		return _messages(_ARCHITECT_TASK.format(node_range="2 to 5", edge_range="1 to 24") + "\n" + _TINY_HINT, snapshot, lang)
 	small = snapshot.coverage.keptFiles < 15
 	task = _ARCHITECT_TASK.format(node_range="3 to 10" if small else "5 to 10", edge_range="2 to 24" if small else "4 to 24")
 	return _messages(task, snapshot, lang)

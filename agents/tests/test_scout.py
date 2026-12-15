@@ -21,7 +21,9 @@ from repocrew.models import (
 	RepoSnapshot,
 	json_bytes,
 )
+from conftest import AGENT_README, AGENT_SOURCE
 from repocrew.scout import github_token, scout
+from repocrew.validate import is_tiny
 
 REPO = RepoRef(owner="Acme", name="Widget")
 SHA = "b" * 40
@@ -109,11 +111,22 @@ async def test_empty_languages_short_circuit_to_repo_no_code(github):
 
 
 @respx.mock
-async def test_fewer_than_three_code_files_is_repo_no_code(github):
-	mock_repo({"readme.md": "# list\n", "contributing.md": "x\n", ".github/workflows/ci.yml": "on: push\n", "media/logo.svg": "<svg/>", "tool.py": "x = 1\n", "lib.js": "x\n"})
+async def test_a_repository_without_a_single_source_file_is_repo_no_code(github):
+	mock_repo({"README.md": "# list\n", "docs/guide.md": "x\n", "docs/faq.md": "y\n", "contributing.md": "x\n", ".github/workflows/ci.yml": "on: push\n", "media/logo.svg": "<svg/>", "LICENSE": "MIT\n"})
 	with pytest.raises(GithubError) as raised:
 		await scout(github, REPO, SHA)
 	assert raised.value.code == "repo_no_code"
+
+
+@respx.mock
+async def test_a_single_file_agent_repository_is_scouted(github, tiny_snapshot):
+	"""A README and one agent.py (tiamojito/pride-prejudice-agent): one real source file is enough."""
+	mock_repo({"README.md": AGENT_README, "agent.py": AGENT_SOURCE})
+	snapshot = await scout(github, REPO, SHA)
+	assert sorted(snapshot.citablePaths) == ["README.md", "agent.py"]
+	agent = next(excerpt for excerpt in snapshot.excerpts if excerpt.path == "agent.py")
+	assert (agent.startLine, agent.endLine, agent.content) == (1, AGENT_SOURCE.count("\n"), AGENT_SOURCE.rstrip("\n"))
+	assert snapshot.coverage.keptFiles == 2 and is_tiny(snapshot)
 
 
 @respx.mock

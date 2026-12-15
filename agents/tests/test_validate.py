@@ -1,5 +1,7 @@
 import pytest
 
+from conftest import tiny_map
+from repocrew.duel import compute_metrics
 from repocrew.models import FileRef
 from repocrew.validate import (
 	InvalidOutput,
@@ -72,6 +74,46 @@ def test_v4_relaxed_bounds_apply_only_to_small_repos(small_analysis, small_snaps
 	big = small_snapshot.copy(update={"coverage": small_snapshot.coverage.copy(update={"keptFiles": 200})})
 	with pytest.raises(InvalidOutput, match="5 to 10 nodes"):
 		repair_map(small_analysis.map, big, "en")
+
+
+def test_v4_a_single_file_repo_may_split_its_file_into_modules(tiny_snapshot):
+	result = repair_map(tiny_map(3), tiny_snapshot, "en")
+	assert result.notes == [] and [n.files[0].path for n in result.value.nodes] == ["agent.py"] * 3
+	assert [(n.files[0].startLine, n.files[0].endLine) for n in result.value.nodes] == [(1, 6), (9, 15), (18, 20)]
+	assert [step.index for step in result.value.tour] == [1, 2, 3, 4, 5]
+	assert compute_metrics(result.value).dict() == {"nodeCount": 3, "edgeCount": 2, "couplingRatio": 0.67, "maxInDegree": 1, "maxOutDegree": 1, "cycleCount": 0}
+
+
+def test_v4_a_single_file_repo_may_be_one_module_without_edges(tiny_snapshot):
+	result = repair_map(tiny_map(1), tiny_snapshot, "en")
+	assert (len(result.value.nodes), len(result.value.edges), len(result.value.tour)) == (1, 0, 5)
+	assert compute_metrics(result.value).dict() == {"nodeCount": 1, "edgeCount": 0, "couplingRatio": 0.0, "maxInDegree": 0, "maxOutDegree": 0, "cycleCount": 0}
+
+
+def test_v4_two_modules_of_a_single_file_repo_still_need_a_connection(tiny_snapshot):
+	with pytest.raises(InvalidOutput, match="1 to 24 edges"):
+		repair_map(tiny_map(2, edges=0), tiny_snapshot, "en")
+
+
+def test_v4_a_single_file_repo_keeps_the_5_step_tour(tiny_snapshot):
+	four = tiny_map(3).copy(update={"tour": tiny_map(3).tour[:4]})
+	with pytest.raises(InvalidOutput, match="exactly 5 steps"):
+		repair_map(four, tiny_snapshot, "en")
+
+
+def test_v1_still_drops_invented_files_in_a_single_file_repo(tiny_snapshot):
+	real = FileRef(path="agent.py", startLine=18, endLine=20)
+	invented = replace_node(tiny_map(3), "quotes", files=[FileRef(path="quotes.py"), real])
+	result = repair_map(invented, tiny_snapshot, "en")
+	assert node(result.value, "quotes").files == [real]
+	assert result.notes == ["step 1: node quotes dropped uncitable path quotes.py"]
+
+
+def test_v4_single_file_bounds_never_reach_bigger_repos(small_snapshot, flask_snapshot):
+	with pytest.raises(InvalidOutput, match="3 to 10 nodes"):
+		repair_map(tiny_map(1), small_snapshot.copy(update={"citablePaths": [*small_snapshot.citablePaths, "agent.py"], "excerpts": [*small_snapshot.excerpts]}), "en")
+	with pytest.raises(InvalidOutput, match="5 to 10 nodes"):
+		repair_map(tiny_map(1), flask_snapshot.copy(update={"citablePaths": [*flask_snapshot.citablePaths, "agent.py"]}), "en")
 
 
 def test_v4_rejects_too_many_nodes(flask_en, flask_snapshot):

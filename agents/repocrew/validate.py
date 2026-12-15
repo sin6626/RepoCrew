@@ -38,6 +38,21 @@ _LOCALIZED_FIELDS = {
 }
 
 
+# What counts as source code: Scout's repo_no_code check and the size tier of a map (V4) both use it.
+DOC_EXTENSIONS = frozenset({".md", ".mdx", ".txt", ".rst", ".adoc", ".json", ".yaml", ".yml", ".toml", ".csv"})
+TINY_CODE_FILES = 2
+
+
+def is_code(path: str) -> bool:
+	suffix = PurePosixPath(path).suffix.lower()
+	return bool(suffix) and suffix not in DOC_EXTENSIONS
+
+
+def is_tiny(snapshot: RepoSnapshot) -> bool:
+	"""1 or 2 source files, like a single-file Fetch.ai hackathon agent: its map splits a file by responsibility."""
+	return sum(is_code(path) for path in snapshot.citablePaths) <= TINY_CODE_FILES
+
+
 class InvalidOutput(Exception):
 	code: ErrorCode = "llm_invalid_output"
 
@@ -151,7 +166,7 @@ def repair_map(value: ArchitectureMap, snapshot: RepoSnapshot, lang: Lang) -> Re
 		tour.append(step.copy(update={"focusNodeIds": focus_nodes, "focusEdgeIds": focus_edges}))
 
 	repaired = value.copy(update={"nodes": nodes, "edges": edges, "tour": tour})
-	_check_map_counts(repaired, snapshot.coverage.keptFiles)
+	_check_map_counts(repaired, snapshot)
 	return Repaired(repaired, notes)
 
 
@@ -258,8 +273,12 @@ def _require_unique(kind: str, ids: list[str]) -> None:
 		raise InvalidOutput(f"duplicate {kind} ids", retryable=True)
 
 
-def _check_map_counts(value: ArchitectureMap, kept_files: int) -> None:
-	min_nodes, min_edges = (3, 2) if kept_files < 15 else (5, 4)
+def _check_map_counts(value: ArchitectureMap, snapshot: RepoSnapshot) -> None:
+	if is_tiny(snapshot):
+		# One file split into modules: a lone module needs no connection, two or more need at least one.
+		min_nodes, min_edges = 1, 1 if len(value.nodes) > 1 else 0
+	else:
+		min_nodes, min_edges = (3, 2) if snapshot.coverage.keptFiles < 15 else (5, 4)
 	if not min_nodes <= len(value.nodes) <= 10:
 		raise InvalidOutput(f"map needs {min_nodes} to 10 nodes, got {len(value.nodes)}")
 	if not min_edges <= len(value.edges) <= 24:

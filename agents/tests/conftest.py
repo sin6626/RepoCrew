@@ -107,3 +107,65 @@ async def world(tmp_path, flask_snapshot, analyses, clock):
 	yield service, specialists
 	await service.drain()
 	await github.aclose()
+
+
+# A single-file Fetch.ai hackathon agent, shaped like tiamojito/pride-prejudice-agent: a README and one agent.py.
+AGENT_SOURCE = """from uagents import Agent, Context, Model
+
+
+class Quote(Model):
+	text: str
+
+
+agent = Agent(name="pride-prejudice", seed="example seed phrase")
+
+QUOTES = [
+	"It is a truth universally acknowledged.",
+	"I could easily forgive his pride, if he had not mortified mine.",
+]
+
+
+def pick(index: int) -> str:
+	return QUOTES[index % len(QUOTES)]
+
+
+@agent.on_interval(period=10.0)
+async def announce(ctx: Context):
+	ctx.logger.info(pick(0))
+
+
+@agent.on_message(model=Quote)
+async def reply(ctx: Context, sender: str, message: Quote):
+	await ctx.send(sender, Quote(text=pick(len(message.text))))
+
+
+if __name__ == "__main__":
+	agent.run()
+"""
+AGENT_README = "# Pride and Prejudice agent\\n\\nA Fetch.ai uAgent that answers with quotes.\\n"
+
+
+@pytest.fixture
+def tiny_snapshot(small_snapshot) -> RepoSnapshot:
+	from repocrew.models import Coverage, Excerpt
+
+	lines = AGENT_SOURCE.count("\n")
+	excerpts = [
+		Excerpt(path="README.md", startLine=1, endLine=3, content=AGENT_README.rstrip("\n"), reason="readme"),
+		Excerpt(path="agent.py", startLine=1, endLine=lines, content=AGENT_SOURCE.rstrip("\n"), reason="core"),
+	]
+	repo = small_snapshot.repo.copy(update={"owner": "tiamojito", "name": "pride-prejudice-agent", "fullName": "tiamojito/pride-prejudice-agent"})
+	return small_snapshot.copy(update={"repo": repo, "languages": {"Python": len(AGENT_SOURCE)}, "citablePaths": ["README.md", "agent.py"], "treeSummary": "README.md\nagent.py", "excerpts": excerpts, "coverage": Coverage(totalFiles=2, keptFiles=2, excerptFiles=2, treeTruncated=False)})
+
+
+def tiny_map(modules: int = 3, edges: int | None = None):
+	"""`modules` nodes that split agent.py by real line ranges, chained by `edges` connections, and a 5-step tour."""
+	from repocrew.models import ArchitectureMap, FileRef, GraphEdge, GraphNode, TourStep
+
+	ranges = [(1, 6), (9, 15), (18, 20), (23, 29), (32, 33)]
+	ids = ["messages", "agent-setup", "quotes", "handlers", "entry"][:modules]
+	nodes = [GraphNode(id=node_id, kind="service", label=node_id, summary=f"The {node_id} part of agent.py.", files=[FileRef(path="agent.py", startLine=start, endLine=end)]) for node_id, (start, end) in zip(ids, ranges)]
+	edges = modules - 1 if edges is None else edges
+	links = [GraphEdge(id=f"e{i + 1}", source=ids[i], target=ids[i + 1], kind="calls", label="uses", evidence=[FileRef(path="agent.py")]) for i in range(edges)]
+	tour = [TourStep(index=i, title=f"Step {i}", narration="Read this part of the agent.", focusNodeIds=[ids[(i - 1) % modules]], focusEdgeIds=[]) for i in range(1, 6)]
+	return ArchitectureMap(headline="A single-file Fetch.ai agent that answers with quotes.", nodes=nodes, edges=links, tour=tour)

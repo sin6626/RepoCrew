@@ -157,3 +157,19 @@ def test_llm_schemas_bound_every_list_the_validation_counts():
 	findings = AUDIT_SCHEMA["properties"]["findings"]
 	assert (findings["minItems"], findings["maxItems"]) == (3, 6)
 	assert all((DUEL_SCHEMA["properties"][side]["minItems"], DUEL_SCHEMA["properties"][side]["maxItems"]) == (1, 3) for side in ("evidenceA", "evidenceB"))
+
+
+
+@respx.mock
+async def test_a_single_file_repo_gets_the_split_hint_and_looser_list_bounds(llm, tiny_snapshot, flask_snapshot):
+	from conftest import tiny_map
+
+	route = respx.post("https://asi.test/v1/chat/completions").mock(return_value=sse(tiny_map(3).dict()))
+	result = await generate_map(llm, tiny_snapshot, "en")
+	assert [n.id for n in result.value.nodes] == ["messages", "agent-setup", "quotes"]
+	body = json.loads(route.calls.last.request.content)
+	system = body["messages"][0]["content"]
+	assert "only 1 or 2 source files" in system and "2 to 5 nodes" in system
+	nodes, edges, tour = (body["response_format"]["json_schema"]["schema"]["properties"][name] for name in ("nodes", "edges", "tour"))
+	assert (nodes["minItems"], edges["minItems"], tour["minItems"], tour["maxItems"]) == (1, 0, 5, 5)
+	assert "only 1 or 2 source files" not in prompts.architect_messages(flask_snapshot, "en")[0]["content"]
