@@ -234,6 +234,7 @@ export const en = {
 		title: "This drawing could not be finished",
 		scout: "Scout's survey",
 		auditor: "Auditor's review",
+		ready: "The wait is over. You can retry now.",
 	},
 	revisions: {
 		title: "Revisions",
@@ -266,6 +267,27 @@ export const en = {
 		openOnGitHub: "Open on GitHub",
 		notRead: "The source of this file was not read.",
 		findings: "Auditor's notes",
+	},
+	view: {
+		label: "Drawing view",
+		map: "Map",
+		list: "List",
+	},
+	list: {
+		count: "{n} modules",
+		countOne: "1 module",
+		layer: "Layer {n}",
+		links: "Upstream {up} · Downstream {down}",
+	},
+	status: {
+		scouting: "Scout is reading the repository on GitHub.",
+		analyzing: "Architect is drawing the system while Auditor checks it.",
+		localizing: "Translating the drawing into this language.",
+		retrying: "Starting a new run…",
+		working: "At work",
+		done: "Done",
+		hint: "Each expert is its own agent on Fetch.ai. Their times run in the title block.",
+		retryHint: "If this run is refused too, the reason shows here again.",
 	},
 	guide: {
 		label: "Tour",

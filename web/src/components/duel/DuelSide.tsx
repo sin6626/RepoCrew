@@ -7,11 +7,14 @@ import { t, type Lang } from "../../lib/i18n";
 import type { RepoTarget } from "../../lib/repoInput";
 import { navigate, tourHref } from "../../lib/route";
 import type { Theme } from "../../theme/theme";
-import { DrawingCanvas } from "../canvas/DrawingCanvas";
+import { DrawingCanvas, ZOOM_STRIP } from "../canvas/DrawingCanvas";
+import { useNarrow } from "../ui/use-compact";
 import { usePrefersReducedMotion } from "../ui/use-reduced-motion";
 
 // Clear of the zoom controls on the left edge (16px margin, 32px buttons); no other overlay sits on a duel drawing.
 const FIT = { padding: { top: 24, right: 24, bottom: 24, left: 64 } };
+// Below 768px the controls are a 44px strip in the bottom-right corner (16px margin): the fit keeps 12px above it.
+const FIT_NARROW = { padding: { top: 24, right: 16, bottom: 16 + ZOOM_STRIP + 12, left: 16 } };
 // A half-page (or 375px) sheet holds a whole 10-module drawing only well below the full page's 0.25; zoom in from there.
 const MIN_ZOOM = 0.1;
 
@@ -47,6 +50,7 @@ export function DuelSide({
 	onSelect: (nodeId: string | null) => void;
 }) {
 	const still = usePrefersReducedMotion();
+	const narrow = useNarrow();
 	const repo = analysis?.repo ?? null;
 	const name = repo?.fullName ?? `${target.owner}/${target.repo}`;
 	const focus = graph && selectedId ? graph.neighborhood(selectedId) : null;
@@ -88,7 +92,7 @@ export function DuelSide({
 								focus={focus}
 								selectedId={selectedId}
 								onSelect={onSelect}
-								fitViewOptions={FIT}
+								fitViewOptions={narrow ? FIT_NARROW : FIT}
 								marks={marks}
 								live={live}
 								minZoom={MIN_ZOOM}

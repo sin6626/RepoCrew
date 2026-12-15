@@ -235,6 +235,7 @@ export const ja = {
 		title: "この図面は完成しませんでした",
 		scout: "Scout の測量結果",
 		auditor: "Auditor の検図",
+		ready: "待ち時間が終わりました。今すぐ再試行できます。",
 	},
 	revisions: {
 		title: "改訂",
@@ -267,6 +268,27 @@ export const ja = {
 		openOnGitHub: "GitHub で開く",
 		notRead: "このファイルのソースは読んでいません。",
 		findings: "Auditor の指摘",
+	},
+	view: {
+		label: "図面の表示",
+		map: "図面",
+		list: "リスト",
+	},
+	list: {
+		count: "{n} モジュール",
+		countOne: "1 モジュール",
+		layer: "第 {n} 層",
+		links: "上流 {up} · 下流 {down}",
+	},
+	status: {
+		scouting: "Scout が GitHub のリポジトリを読んでいます。",
+		analyzing: "Architect がシステム図を描き、Auditor が並行して検図しています。",
+		localizing: "図面をこの言語に翻訳しています。",
+		retrying: "新しい実行を開始しています…",
+		working: "作業中",
+		done: "完了",
+		hint: "エージェントはそれぞれ Fetch.ai 上で独立して動いています。所要時間は表題欄に表示されます。",
+		retryHint: "今回も断られた場合は、ここに理由をもう一度表示します。",
 	},
 	guide: {
 		label: "ツアー",

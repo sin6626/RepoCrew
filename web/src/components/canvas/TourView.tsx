@@ -11,15 +11,17 @@ import { AskDrawer } from "../ask/AskDrawer";
 import { Banners } from "../banners/Banners";
 import { DRAWER_WIDTH, NodeDrawer, SHEET_HEIGHT } from "../drawer/NodeDrawer";
 import { ErrorCard } from "../errors/ErrorCard";
+import { RunStatus } from "../errors/RunStatus";
+import { ModuleList, ViewSwitch, type DrawingView } from "../list/ModuleList";
 import { GeneralNotes } from "../notes/GeneralNotes";
 import { numberFindings, revisionMarks } from "../revisions/numbering";
 import { Revisions } from "../revisions/Revisions";
 import { TitleBlock } from "../titleblock/TitleBlock";
 import { DetailCallout } from "../tour/DetailCallout";
 import { TourPanel } from "../tour/TourPanel";
-import { useCompact } from "../ui/use-compact";
+import { useCompact, useNarrow } from "../ui/use-compact";
 import { usePrefersReducedMotion } from "../ui/use-reduced-motion";
-import { DrawingCanvas, MIN_ZOOM } from "./DrawingCanvas";
+import { DrawingCanvas, MIN_ZOOM, ZOOM_STRIP } from "./DrawingCanvas";
 import { DrawingHeader } from "./DrawingHeader";
 
 const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -32,6 +34,11 @@ const TOUR_READY: readonly Phase[] = ["cached", "stale", "done", "partial"];
 // (and the tour panel) at the bottom. The top grows to the overlays' measured bottoms when they run taller.
 const PAD_WIDE = { top: 216, right: 48, bottom: 208, left: 48 };
 const PAD_COMPACT = { top: 136, right: 16, bottom: 80, left: 16 };
+// Below 640px the zoom strip sits 72px up, over the title block's row; a fit keeps the cards 12px above it.
+const STRIP_BOTTOM = 72;
+const PAD_STRIP = STRIP_BOTTOM + ZOOM_STRIP + 12;
+// Below 768px a fit may zoom out this far, so a wide drawing is never cut off at the sides.
+const NARROW_MIN_ZOOM = 0.1;
 const TOUR_PANEL = 144;
 // A revision cloud and its △ numbers rise up to 35px above a card at the tour's 1.25 zoom (RepoNode).
 const MARKS_ABOVE = 32;
@@ -59,6 +66,7 @@ export default function TourView(props: { owner: string; repo: string; run: Repo
 function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: string; run: RepoRun; lang: Lang; treeRef: string | null }) {
 	const theme = useTheme();
 	const compact = useCompact();
+	const narrow = useNarrow();
 	const still = usePrefersReducedMotion();
 	const flow = useReactFlow();
 	const { state: tour, controller } = useTour();
@@ -75,6 +83,9 @@ function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: 
 	// the tour or the drawer happens in the same render that opens those, and the camera measures the folded layout.
 	const [revisionsOpen, setRevisionsOpen] = useState(!compact);
 	const [titleOpen, setTitleOpen] = useState(false);
+	// Below 768px the drawing is a map or a list (builder feedback: phones read the list). The map comes first.
+	const [view, setView] = useState<DrawingView>("map");
+	const listing = narrow && view === "list" && graph !== null;
 	const selected = (picked && graph?.nodes.find((node) => node.id === picked)) || null;
 	// A rerun drops the analysis, and with it the conversation: the drawer closes and stays closed when it is back.
 	const askOpen = asking && analysis !== null;
@@ -92,23 +103,28 @@ function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: 
 	// A new structure (another commit) gets a fresh first fit; a language switch keeps ids and positions, so the view stays.
 	const structure = graph?.nodes.map((node) => node.id).join() ?? "";
 
-	// Bottoms of the left column (banners, notes, error card) and the revision table, measured after every render
-	// (a bail-out when unchanged), so the first fit, Fit view and every tour step frame the drawing below them.
+	// Bottoms of the left column (banners, notes, error card) and the revision table, and how far the title block and
+	// the tour panel rise from the bottom edge, measured after every render (a bail-out when unchanged), so the first
+	// fit, Fit view and every tour step frame the drawing between them, and the list scrolls clear of the bottom panels.
 	const canvas = useRef<HTMLDivElement>(null);
 	const column = useRef<HTMLDivElement>(null);
 	const side = useRef<HTMLDivElement>(null);
+	const titleBox = useRef<HTMLDivElement>(null);
+	const panelBox = useRef<HTMLDivElement>(null);
 	const measureOverlay = useCallback(() => {
-		const top = canvas.current?.getBoundingClientRect().top ?? 0;
+		const box = canvas.current?.getBoundingClientRect();
+		const top = box?.top ?? 0;
 		const bottomOf = (element: HTMLElement | null) => {
 			const last = element?.lastElementChild;
 			return last ? Math.ceil(last.getBoundingClientRect().bottom - top) : 0;
 		};
-		return { left: bottomOf(column.current), right: bottomOf(side.current) };
+		const rise = (element: HTMLElement | null) => (element && box ? Math.ceil(box.bottom - element.getBoundingClientRect().top) : 0);
+		return { left: bottomOf(column.current), right: bottomOf(side.current), bottom: Math.max(rise(titleBox.current), rise(panelBox.current)) };
 	}, []);
-	const [overlay, setOverlay] = useState({ left: 0, right: 0 });
+	const [overlay, setOverlay] = useState({ left: 0, right: 0, bottom: 0 });
 	useLayoutEffect(() => {
 		const next = measureOverlay();
-		setOverlay((previous) => (previous.left === next.left && previous.right === next.right ? previous : next));
+		setOverlay((previous) => (previous.left === next.left && previous.right === next.right && previous.bottom === next.bottom ? previous : next));
 	});
 	const paddingFor = useCallback(
 		({ left, right }: { left: number; right: number }) => {
@@ -117,7 +133,11 @@ function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: 
 		},
 		[compact],
 	);
-	const padding = useMemo(() => paddingFor(overlay), [paddingFor, overlay]);
+	// The zoom strip only stands in the drawing's way below 640px; from 640px it sits in a corner the fit already keeps clear.
+	const padding = useMemo(() => {
+		const room = paddingFor(overlay);
+		return compact ? { ...room, bottom: Math.max(room.bottom, PAD_STRIP) } : room;
+	}, [paddingFor, overlay, compact]);
 	const fitViewOptions = useMemo(() => ({ padding }), [padding]);
 	// Measured when a step flies, not taken from the last render: entering the tour folds panels in that same commit.
 	const tourPadding = useRef(() => padding);
@@ -229,53 +249,88 @@ function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: 
 		if (open && compact) setRevisionsOpen(false);
 	};
 	const revisionTable = <Revisions run={run} revisions={revisions} repo={repoMeta} lang={lang} open={revisionsOpen} onOpenChange={openRevisions} onOpenNode={graph ? select : null} />;
+	// What floats over the top of the map; in the list it heads the list instead, so nothing covers a card.
+	const notices = (
+		<>
+			<Banners run={run} lang={lang} treeRef={treeRef} />
+			<RunStatus run={run} lang={lang} />
+			<GeneralNotes run={run} lang={lang} />
+			{run.phase === "failed" && run.error && !run.map && <ErrorCard run={run} lang={lang} onRetry={run.rerun} />}
+			{(compact || listing) && revisionTable}
+		</>
+	);
 
 	return (
 		<main className="flex h-[calc(100dvh-48px)] flex-col">
 			<DrawingHeader run={run} owner={owner} repo={repo} lang={lang} tourReady={Boolean(graph) && TOUR_READY.includes(run.phase)} touring={tour.active} onStartTour={startTour} asking={askOpen} onAsk={toggleAsk} />
+			{narrow && <ViewSwitch view={listing ? "list" : "map"} onChange={setView} modules={graph ? graph.nodes.length : null} lang={lang} />}
 			<div ref={canvas} className="relative min-h-0 flex-1 overflow-hidden">
 				{graph ? (
-					// Cached results only fade in, at most 200ms (PRD 5.8, P7); with reduced motion they just appear.
-					<motion.div key={structure} className="absolute inset-0" initial={still ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.16 }}>
-						<DrawingCanvas
-							graph={graph}
-							repo={`${owner}/${repo}`}
-							lang={lang}
-							theme={theme}
-							focus={focus}
-							selectedId={selected?.id ?? null}
-							onSelect={select}
-							fitViewOptions={fitViewOptions}
-							marks={marks}
-							controlsHidden={tour.active || sheetOpen || (compact && titleOpen)}
-							// P7: the inking, the ink dots and the clouds only for a run this page follows, never with reduced motion.
-							live={run.isLive && !still}
-							controlsClassName="max-sm:!mb-[72px]"
-						/>
-					</motion.div>
+					// Behind the list the map stays laid out but unseen and inert (React Flow sets each node visible itself, so
+					// `visibility` would not hide them), so going back to it keeps its camera and never draws it again.
+					<div className={`absolute inset-0 ${listing ? "opacity-0" : ""}`} inert={listing}>
+						{/* Cached results only fade in, at most 200ms (PRD 5.8, P7); with reduced motion they just appear. */}
+						<motion.div key={structure} className="absolute inset-0" initial={still ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.16 }}>
+							<DrawingCanvas
+								graph={graph}
+								repo={`${owner}/${repo}`}
+								lang={lang}
+								theme={theme}
+								focus={focus}
+								selectedId={selected?.id ?? null}
+								onSelect={select}
+								fitViewOptions={fitViewOptions}
+								marks={marks}
+								controlsHidden={tour.active || sheetOpen || (compact && titleOpen)}
+								// P7: the inking, the ink dots and the clouds only for a run this page follows, never with reduced motion.
+								live={run.isLive && !still}
+								controlsClassName="max-sm:!mb-[72px]"
+								// Below 640px the title block is a row along the bottom and the strip goes right above it; from 640px
+								// the title block takes the bottom right, so the strip takes the bottom left.
+								controlsSide={compact ? "right" : "left"}
+								// Below 768px a fit may go below 0.25 (as a duel sheet does), so the whole drawing lands between the
+								// panels at the top and the bottom with nothing cut off; pinch, the zoom buttons or the list read it.
+								minZoom={narrow ? NARROW_MIN_ZOOM : MIN_ZOOM}
+							/>
+						</motion.div>
+					</div>
 				) : (
 					<div className="paper-grid absolute inset-0" />
 				)}
-				{/* Panels the detail callout keeps clear of are marked data-overlay. */}
-				{graph && step && <DetailCallout graph={graph} nodeIds={step.focusNodeIds} step={tour.step} />}
-				<div ref={column} data-overlay className="pointer-events-none absolute inset-x-4 top-4 bottom-16 flex flex-col items-start gap-2 overflow-y-auto sm:bottom-4">
-					<Banners run={run} lang={lang} treeRef={treeRef} />
-					<GeneralNotes run={run} lang={lang} />
-					{run.phase === "failed" && run.error && !run.map && <ErrorCard run={run} lang={lang} onRetry={run.rerun} />}
-					{compact && revisionTable}
-				</div>
-				{!compact && (
-					<div ref={side} data-overlay className="pointer-events-none absolute top-4 right-4">
-						{revisionTable}
-					</div>
+				{listing ? (
+					<ModuleList
+						graph={graph}
+						marks={marks}
+						focus={focus}
+						selectedId={selected?.id ?? null}
+						repo={`${owner}/${repo}`}
+						lang={lang}
+						header={notices}
+						// Above the title block and the tour panel, or above the bottom sheet while it is open.
+						bottom={sheetOpen ? Math.ceil(innerHeight * SHEET_HEIGHT) : overlay.bottom + 4}
+						onSelect={select}
+					/>
+				) : (
+					<>
+						{/* Panels the detail callout keeps clear of are marked data-overlay. */}
+						{graph && step && <DetailCallout graph={graph} nodeIds={step.focusNodeIds} step={tour.step} />}
+						<div ref={column} data-overlay className="pointer-events-none absolute inset-x-4 top-4 bottom-16 flex flex-col items-start gap-2 overflow-y-auto sm:bottom-4">
+							{notices}
+						</div>
+						{!compact && (
+							<div ref={side} data-overlay className="pointer-events-none absolute top-4 right-4">
+								{revisionTable}
+							</div>
+						)}
+					</>
 				)}
 				{!sheetOpen && (
-					<div data-overlay className="pointer-events-none absolute right-4 bottom-4 max-sm:bottom-5 max-sm:left-4">
+					<div ref={titleBox} data-overlay className="pointer-events-none absolute right-4 bottom-4 max-sm:bottom-5 max-sm:left-4">
 						<TitleBlock run={run} owner={owner} repo={repo} lang={lang} open={titleOpen} onOpenChange={openTitle} />
 					</div>
 				)}
 				{tour.active && !sheetOpen && (
-					<div data-overlay className="pointer-events-none absolute bottom-4 left-4 max-sm:right-4 max-sm:bottom-[72px]">
+					<div ref={panelBox} data-overlay className="pointer-events-none absolute bottom-4 left-4 max-sm:right-4 max-sm:bottom-[72px]">
 						<TourPanel state={tour} step={step} controller={controller} lang={lang} compact={compact} drawerOpen={drawerOpen} onExit={exitTour} />
 					</div>
 				)}

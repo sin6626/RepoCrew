@@ -235,6 +235,7 @@ export const zh = {
 		title: "这张图没能画完",
 		scout: "Scout 的测绘结果",
 		auditor: "Auditor 的评审",
+		ready: "等待已结束，现在可以重试。",
 	},
 	revisions: {
 		title: "修订",
@@ -267,6 +268,27 @@ export const zh = {
 		openOnGitHub: "在 GitHub 打开",
 		notRead: "未读取该文件源码。",
 		findings: "Auditor 的意见",
+	},
+	view: {
+		label: "图纸视图",
+		map: "图纸",
+		list: "列表",
+	},
+	list: {
+		count: "{n} 个模块",
+		countOne: "1 个模块",
+		layer: "第 {n} 层",
+		links: "上游 {up} · 下游 {down}",
+	},
+	status: {
+		scouting: "Scout 正在读取 GitHub 上的仓库。",
+		analyzing: "Architect 正在绘制系统图，Auditor 同时审核。",
+		localizing: "正在把图纸翻译成当前语言。",
+		retrying: "正在重新发起分析…",
+		working: "工作中",
+		done: "完成",
+		hint: "每位专家都是 Fetch.ai 上独立的 Agent，用时显示在标题栏里。",
+		retryHint: "如果这次仍被拒绝，这里会再显示原因。",
 	},
 	guide: {
 		label: "导览",

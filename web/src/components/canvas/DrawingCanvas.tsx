@@ -5,12 +5,15 @@ import type { Neighborhood, RepoGraph } from "../../lib/graph";
 import { t, type Lang } from "../../lib/i18n";
 import type { Theme } from "../../theme/theme";
 import { Tooltip } from "../ui/tooltip";
+import { useNarrow } from "../ui/use-compact";
 import { ArrowMarkers, EDGE_INK_MS, RepoEdge, type CanvasEdge } from "./RepoEdge";
 import { RepoNode, type CanvasNode } from "./RepoNode";
 
 const NODE_TYPES = { repo: RepoNode };
 const EDGE_TYPES = { repo: RepoEdge };
 export const MIN_ZOOM = 0.25;
+/** Below 768px the zoom controls are one row of 44px buttons, 16px off the bottom edge (or the given offset). */
+export const ZOOM_STRIP = 44;
 const MAX_ZOOM = 2;
 // 6.6: Architect's edges are inked within 600ms in all: 360ms each, started left to right over 240ms.
 const EDGE_SPREAD_MS = 240;
@@ -33,6 +36,8 @@ export interface DrawingCanvasProps {
 	controlsHidden?: boolean;
 	/** Bottom offset of the zoom controls, so they clear the title block's mobile row. */
 	controlsClassName?: string;
+	/** Below 768px: the bottom corner the zoom strip sits in, the one no panel takes. */
+	controlsSide?: "left" | "right";
 	/** A live run is on screen and motion is allowed: the v2 signature motion may play (P7). */
 	live: boolean;
 	/** Lowest zoom for fitting and zooming out; a half-width duel drawing needs less than the full page. */
@@ -43,7 +48,7 @@ export interface DrawingCanvasProps {
  * The drawing (TechStack 6.4): one theme source through `forceColorMode`, two grid layers, zoom 0.25 to 2. Positions
  * come from graph.ts and never depend on text, so a theme or language switch leaves the viewport where it is.
  */
-export function DrawingCanvas({ graph, repo, lang, theme, focus, selectedId, onSelect, fitViewOptions, marks, controlsHidden = false, controlsClassName = "", live, minZoom = MIN_ZOOM }: DrawingCanvasProps) {
+export function DrawingCanvas({ graph, repo, lang, theme, focus, selectedId, onSelect, fitViewOptions, marks, controlsHidden = false, controlsClassName = "", controlsSide = "right", live, minZoom = MIN_ZOOM }: DrawingCanvasProps) {
 	const flow = useReactFlow();
 	// The drawing mounts once per structure (TourView keys it), so this is its one inking: it starts now if the drawing
 	// first appears in a live run, and never otherwise. Edges and clouds keep no other memory of having been drawn.
@@ -124,41 +129,47 @@ export function DrawingCanvas({ graph, repo, lang, theme, focus, selectedId, onS
 				zoomOnDoubleClick={false}
 				// Space belongs to the tour (V1-05: play and pause); dragging pans the drawing.
 				panActivationKeyCode={null}
-				// Bottom-center is clear at every width: the zoom controls and the tour panel sit left, the title block right.
+				// Bottom-center is clear at every width: the zoom controls and the tour panel sit in the bottom corners.
 				attributionPosition="bottom-center"
 			>
 				<ArrowMarkers />
 				<Background id="grid-minor" className="rc-grid-minor" variant={BackgroundVariant.Lines} gap={24} />
 				<Background id="grid-major" className="rc-grid-major" variant={BackgroundVariant.Lines} gap={120} />
-				{!controlsHidden && <CanvasControls lang={lang} fitViewOptions={fitViewOptions} className={controlsClassName} minZoom={minZoom} />}
+				{!controlsHidden && <CanvasControls lang={lang} fitViewOptions={fitViewOptions} className={controlsClassName} minZoom={minZoom} side={controlsSide} />}
 			</ReactFlow>
 		</div>
 	);
 }
 
 const CONTROL =
-	"relative grid size-8 place-items-center rounded-xs border border-control-border bg-sheet text-ink-1 transition-[background-color] hover:bg-paper after:absolute after:-inset-1.5 disabled:text-ink-3";
+	"relative grid place-items-center rounded-xs border border-control-border bg-sheet text-ink-1 transition-[background-color] hover:bg-paper disabled:text-ink-3";
 
-/** Railway-style column of small square controls, pinned to the canvas edge so nothing pushes them (6.6, V1-03). */
-function CanvasControls({ lang, fitViewOptions, className, minZoom }: { lang: Lang; fitViewOptions: FitViewOptions; className: string; minZoom: number }) {
+/**
+ * Railway-style column of small square controls, pinned to the canvas edge so nothing pushes them (6.6, V1-03). Below
+ * 768px it is a row of 44px buttons in a bottom corner, so it never sits over the cards on the left edge.
+ */
+function CanvasControls({ lang, fitViewOptions, className, minZoom, side }: { lang: Lang; fitViewOptions: FitViewOptions; className: string; minZoom: number; side: "left" | "right" }) {
 	const flow = useReactFlow();
+	const narrow = useNarrow();
 	const zoom = useViewportStore((store) => store.transform[2]);
 	const reduced = typeof window !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 	const duration = reduced ? 0 : 240;
+	const button = `${CONTROL} ${narrow ? "size-11" : "size-8 after:absolute after:-inset-1.5"}`;
+	const tip = narrow ? "top" : "right";
 	return (
-		<Panel position="bottom-left" className={`!m-4 flex flex-col gap-3 ${className}`}>
-			<Tooltip label={t("drawing.zoomIn", {}, lang)} side="right">
-				<button type="button" aria-label={t("drawing.zoomIn", {}, lang)} disabled={zoom >= MAX_ZOOM} onClick={() => void flow.zoomIn({ duration })} className={CONTROL}>
+		<Panel position={narrow ? `bottom-${side}` : "bottom-left"} className={`!m-4 flex ${narrow ? "gap-2" : "flex-col gap-3"} ${className}`}>
+			<Tooltip label={t("drawing.zoomIn", {}, lang)} side={tip}>
+				<button type="button" aria-label={t("drawing.zoomIn", {}, lang)} disabled={zoom >= MAX_ZOOM} onClick={() => void flow.zoomIn({ duration })} className={button}>
 					<Plus aria-hidden className="size-4" />
 				</button>
 			</Tooltip>
-			<Tooltip label={t("drawing.zoomOut", {}, lang)} side="right">
-				<button type="button" aria-label={t("drawing.zoomOut", {}, lang)} disabled={zoom <= minZoom} onClick={() => void flow.zoomOut({ duration })} className={CONTROL}>
+			<Tooltip label={t("drawing.zoomOut", {}, lang)} side={tip}>
+				<button type="button" aria-label={t("drawing.zoomOut", {}, lang)} disabled={zoom <= minZoom} onClick={() => void flow.zoomOut({ duration })} className={button}>
 					<Minus aria-hidden className="size-4" />
 				</button>
 			</Tooltip>
-			<Tooltip label={t("drawing.fitView", {}, lang)} side="right">
-				<button type="button" aria-label={t("drawing.fitView", {}, lang)} onClick={() => void flow.fitView({ ...fitViewOptions, duration })} className={CONTROL}>
+			<Tooltip label={t("drawing.fitView", {}, lang)} side={tip}>
+				<button type="button" aria-label={t("drawing.fitView", {}, lang)} onClick={() => void flow.fitView({ ...fitViewOptions, duration })} className={button}>
 					<Maximize aria-hidden className="size-4" />
 				</button>
 			</Tooltip>

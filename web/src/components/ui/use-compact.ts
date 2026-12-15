@@ -1,15 +1,22 @@
 import { useSyncExternalStore } from "react";
 
-const COMPACT = "(max-width: 639px)";
+function useMedia(query: string): boolean {
+	return useSyncExternalStore(
+		(listener) => {
+			const media = matchMedia(query);
+			media.addEventListener("change", listener);
+			return () => media.removeEventListener("change", listener);
+		},
+		() => matchMedia(query).matches,
+	);
+}
 
 /** Below 640px (Tailwind `max-sm`): drawers become bottom sheets and side-by-side layouts stack. */
 export function useCompact(): boolean {
-	return useSyncExternalStore(
-		(listener) => {
-			const query = matchMedia(COMPACT);
-			query.addEventListener("change", listener);
-			return () => query.removeEventListener("change", listener);
-		},
-		() => matchMedia(COMPACT).matches,
-	);
+	return useMedia("(max-width: 639px)");
+}
+
+/** Below 768px (Tailwind `max-md`): phones and small tablets get the Map | List switch and the bottom zoom strip. */
+export function useNarrow(): boolean {
+	return useMedia("(max-width: 767px)");
 }

@@ -19,12 +19,14 @@ function languageShares(bytes: Record<string, number>, lang: Lang): string {
 		.join(" · ");
 }
 
-const BUTTON = "inline-flex h-9 min-w-28 items-center justify-center rounded-xs border px-3 text-14 font-medium transition-[background-color]";
+// 44px at every width: on a phone these are the only way on from a failed run.
+const BUTTON = "inline-flex h-11 min-w-28 items-center justify-center rounded-xs border px-3 text-14 font-medium transition-[background-color]";
 
 /**
  * PRD 5.7 error card for a run that produced no drawing. Actions come from errors.ts. With no cached result to fall
  * back to, "use cached" leads to the presets, the same place "pick preset" does, so it is shown once.
- * When Architect failed after Scout, the card keeps Scout's survey and any Auditor review (5.5, 5.7).
+ * A refusal with a wait (rate limits) ends in a retry: the wait counts down on the Retry button itself, which turns
+ * on when it reaches 0. When Architect failed after Scout, the card keeps Scout's survey and any Auditor review (5.5, 5.7).
  */
 export function ErrorCard({ run, lang, onRetry }: { run: RepoRun; lang: Lang; onRetry: () => void }) {
 	const code = run.error!;
@@ -32,7 +34,9 @@ export function ErrorCard({ run, lang, onRetry }: { run: RepoRun; lang: Lang; on
 	const left = useCountdown(recovery.countdown || recovery.actions.includes("wait") ? run.retryAfterSec : null);
 	const seconds = left ?? run.retryAfterSec ?? 0;
 	const failed = STAGES.filter((stage) => ["failed", "timeout"].includes(run.stages[stage].status));
-	const actions = [...new Set(recovery.actions.map((action): RecoveryAction => (action === "use_cached" ? "pick_preset" : action)))];
+	const actions = [...new Set(recovery.actions.map((action): RecoveryAction => (action === "use_cached" ? "pick_preset" : action === "wait" ? "retry" : action)))];
+	if (recovery.countdown && !actions.includes("retry")) actions.push("retry");
+	const waiting = recovery.countdown && seconds > 0;
 	const scout = run.scout;
 
 	return (
@@ -42,7 +46,8 @@ export function ErrorCard({ run, lang, onRetry }: { run: RepoRun; lang: Lang; on
 				{code}
 			</p>
 			<h2 className="mt-2 text-20 font-semibold tracking-title text-ink-1">{t("failure.title", {}, lang)}</h2>
-			<p className="mt-2 text-14 text-ink-2 tabular-nums">{t(recovery.message, { seconds }, lang)}</p>
+			{/* Once a counted wait is over, say so instead of "in 0 seconds" (as the duel's verdict card does). */}
+			<p className="mt-2 text-14 text-ink-2 tabular-nums">{recovery.countdown && left === 0 && run.retryAfterSec ? t("failure.ready", {}, lang) : t(recovery.message, { seconds }, lang)}</p>
 
 			{failed.length > 0 && (
 				<ul className="mt-4 space-y-1 font-mono text-12">
@@ -81,16 +86,9 @@ export function ErrorCard({ run, lang, onRetry }: { run: RepoRun; lang: Lang; on
 					const label = t(actionKey(action), { seconds }, lang);
 					if (action === "retry") {
 						return (
-							<button key={action} type="button" onClick={onRetry} disabled={seconds > 0 && recovery.countdown} className={`${BUTTON} border-ink-1 bg-ink-1 text-paper disabled:border-control-border disabled:bg-sheet disabled:text-ink-3`}>
-								{label}
+							<button key={action} type="button" onClick={onRetry} disabled={waiting} className={`${BUTTON} border-ink-1 bg-ink-1 text-paper tabular-nums disabled:border-control-border disabled:bg-sheet disabled:text-ink-3`}>
+								{waiting ? t(actionKey("wait"), { seconds }, lang) : label}
 							</button>
-						);
-					}
-					if (action === "wait") {
-						return (
-							<span key={action} className={`${BUTTON} border-control-border text-ink-3 tabular-nums`}>
-								{label}
-							</span>
 						);
 					}
 					return (

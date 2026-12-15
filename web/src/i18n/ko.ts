@@ -235,6 +235,7 @@ export const ko = {
 		title: "이 도면을 완성하지 못했습니다",
 		scout: "Scout의 측량 결과",
 		auditor: "Auditor의 검토",
+		ready: "대기 시간이 끝났습니다. 지금 다시 시도할 수 있습니다.",
 	},
 	revisions: {
 		title: "수정",
@@ -267,6 +268,27 @@ export const ko = {
 		openOnGitHub: "GitHub에서 열기",
 		notRead: "이 파일의 소스는 읽지 않았습니다.",
 		findings: "Auditor의 의견",
+	},
+	view: {
+		label: "도면 보기",
+		map: "도면",
+		list: "목록",
+	},
+	list: {
+		count: "모듈 {n}개",
+		countOne: "모듈 1개",
+		layer: "레이어 {n}",
+		links: "상류 {up} · 하류 {down}",
+	},
+	status: {
+		scouting: "Scout가 GitHub에서 저장소를 읽고 있습니다.",
+		analyzing: "Architect가 시스템 도면을 그리고 Auditor가 동시에 검토하고 있습니다.",
+		localizing: "도면을 이 언어로 번역하고 있습니다.",
+		retrying: "새 실행을 시작하는 중…",
+		working: "작업 중",
+		done: "완료",
+		hint: "각 에이전트는 Fetch.ai에서 따로 실행됩니다. 소요 시간은 표제란에 표시됩니다.",
+		retryHint: "이번에도 거부되면 여기에 이유를 다시 표시합니다.",
 	},
 	guide: {
 		label: "투어",

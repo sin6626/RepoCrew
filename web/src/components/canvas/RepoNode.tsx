@@ -82,11 +82,12 @@ export function RepoNode({ data, selected }: NodeProps<CanvasNode>) {
 		>
 			<Handle type="target" position={Position.Left} isConnectable={false} className={HANDLE} />
 			{marks && <RevisionCloud marks={marks} dim={dim} live={live} cloudsAt={cloudsAt} />}
-			<div className="flex h-4 items-center justify-between font-mono text-11 tabular-nums">
+			{/* Below 768px a fitted drawing is small on screen: the role and the title are set larger in the same 240x88 card. */}
+			<div className="flex h-4 items-center justify-between font-mono text-11 tabular-nums max-md:text-12">
 				<span className={`rounded-xs border px-1 leading-[14px] tracking-label ${dim ? "border-construction" : "border-hairline text-ink-2"}`}>{t(`drawing.kind.${node.kind}`, {}, lang)}</span>
 				<span className="text-ink-3">{files}</span>
 			</div>
-			<p className="mt-2 line-clamp-2 text-14 leading-5 font-medium [overflow-wrap:anywhere]">{node.label}</p>
+			<p className="mt-2 line-clamp-2 text-14 leading-5 font-medium [overflow-wrap:anywhere] max-md:text-20 max-md:leading-6">{node.label}</p>
 			{badges && (badges.risks > 0 || badges.highlights > 0) && (
 				// Auditor's marks hang on the top-right corner, outside the card's text (6.6). Only once map and audit both exist.
 				<div className="absolute -top-2.5 right-2 flex gap-1 font-mono text-11 leading-4 tabular-nums" aria-label={`${t("drawing.risks", { n: badges.risks }, lang)}, ${t("drawing.highlights", { n: badges.highlights }, lang)}`}>
