@@ -107,7 +107,8 @@ export function Revisions({
 											)}
 										</span>
 										<span className="min-w-0">
-											{/* One line per finding as in 6.6 (severity, category, title), wrapping rather than cutting; evidence below. */}
+											{/* One line per finding as in 6.6 (severity, category, title), wrapping rather than cutting; then Auditor's
+											    detail in full (builder feedback: a risk needs its reason beside it), then the evidence. */}
 											<span className="block text-14 leading-5 text-ink-1">
 												{finding.severity && <span className={`mr-2 font-mono text-11 ${finding.severity === "high" ? "text-pen-auditor" : "text-ink-2"}`}>{t(`revisions.severity.${finding.severity}`, {}, lang)}</span>}
 												<span className="mr-2 text-11 text-ink-3">{t(`revisions.category.${finding.category}`, {}, lang)}</span>
@@ -120,6 +121,7 @@ export function Revisions({
 												)}
 												{!finding.nodeIds?.length && <span className="ml-2 text-11 text-ink-3">{t("revisions.offMap", {}, lang)}</span>}
 											</span>
+											<AgentText text={finding.detail} className="mt-0.5 block text-12 text-ink-2" />
 											{repo && finding.evidence.length > 0 && (
 												<span className="flex flex-col">
 													{finding.evidence.map((ref) => (

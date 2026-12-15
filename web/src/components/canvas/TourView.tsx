@@ -23,6 +23,8 @@ import { useCompact, useNarrow } from "../ui/use-compact";
 import { usePrefersReducedMotion } from "../ui/use-reduced-motion";
 import { DrawingCanvas, MIN_ZOOM, ZOOM_STRIP } from "./DrawingCanvas";
 import { DrawingHeader } from "./DrawingHeader";
+import { clearPadding, type CornerPanel } from "./fit";
+import { CLOUD_REACH } from "./RepoNode";
 
 const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
@@ -30,9 +32,14 @@ const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2
 // PRD 5.7: the tour only runs on a finished drawing.
 const TOUR_READY: readonly Phase[] = ["cached", "stale", "done", "partial"];
 
-// Pixel padding (React Flow 13) that keeps fits clear of the overlays: notes and revisions at the top, the title block
-// (and the tour panel) at the bottom. The top grows to the overlays' measured bottoms when they run taller.
+// Pixel padding (React Flow 13) that keeps tour steps and fits below 768px clear of the overlays: notes and revisions
+// at the top, the title block (and the tour panel) at the bottom. The top grows to the overlays' measured bottoms when
+// they run taller.
 const PAD_WIDE = { top: 216, right: 48, bottom: 208, left: 48 };
+// From 768px a fit keeps 16px from each corner panel and 32px from the canvas edges, and stops at the tour's zoom.
+const GAP = 16;
+const PAD_DESK = { top: 32, right: 32, bottom: 32, left: 32 };
+const FIT_MAX_ZOOM = 1.25;
 const PAD_COMPACT = { top: 136, right: 16, bottom: 80, left: 16 };
 // Below 640px the zoom strip sits 72px up, over the title block's row; a fit keeps the cards 12px above it.
 const STRIP_BOTTOM = 72;
@@ -103,9 +110,10 @@ function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: 
 	// A new structure (another commit) gets a fresh first fit; a language switch keeps ids and positions, so the view stays.
 	const structure = graph?.nodes.map((node) => node.id).join() ?? "";
 
-	// Bottoms of the left column (banners, notes, error card) and the revision table, and how far the title block and
-	// the tour panel rise from the bottom edge, measured after every render (a bail-out when unchanged), so the first
-	// fit, Fit view and every tour step frame the drawing between them, and the list scrolls clear of the bottom panels.
+	// Bottoms of the left column (banners, notes, error card) and the revision table, how far the title block and the
+	// tour panel rise from the bottom edge, and the canvas with its four corner panels, measured after every render (a
+	// bail-out when unchanged), so the first fit, Fit view and every tour step frame the drawing between them, and the
+	// list scrolls clear of the bottom panels.
 	const canvas = useRef<HTMLDivElement>(null);
 	const column = useRef<HTMLDivElement>(null);
 	const side = useRef<HTMLDivElement>(null);
@@ -119,12 +127,33 @@ function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: 
 			return last ? Math.ceil(last.getBoundingClientRect().bottom - top) : 0;
 		};
 		const rise = (element: HTMLElement | null) => (element && box ? Math.ceil(box.bottom - element.getBoundingClientRect().top) : 0);
-		return { left: bottomOf(column.current), right: bottomOf(side.current), bottom: Math.max(rise(titleBox.current), rise(panelBox.current)) };
+		// How far the panels in one corner reach into the canvas, plus the gap; 0 for a corner with nothing shown.
+		const corner = (elements: Iterable<Element>, left: boolean, isTop: boolean): CornerPanel => {
+			const rects = [...elements].map((element) => element.getBoundingClientRect()).filter((rect) => rect.width > 0 && rect.height > 0);
+			if (!box || !rects.length) return { left, top: isTop, x: 0, y: 0 };
+			const x = left ? Math.max(...rects.map((rect) => rect.right)) - box.left : box.right - Math.min(...rects.map((rect) => rect.left));
+			const y = isTop ? Math.max(...rects.map((rect) => rect.bottom)) - box.top : box.bottom - Math.min(...rects.map((rect) => rect.top));
+			return { left, top: isTop, x: Math.ceil(x) + GAP, y: Math.ceil(y) + GAP };
+		};
+		return {
+			left: bottomOf(column.current),
+			right: bottomOf(side.current),
+			bottom: Math.max(rise(titleBox.current), rise(panelBox.current)),
+			width: box?.width ?? 0,
+			height: box?.height ?? 0,
+			// The notices, the revision table, the title block and the zoom controls, for the fit from 768px.
+			corners: [
+				corner(column.current?.children ?? [], true, true),
+				corner(side.current ? [side.current] : [], false, true),
+				corner(titleBox.current ? [titleBox.current] : [], false, false),
+				corner(canvas.current?.querySelectorAll(".react-flow__panel.bottom.left") ?? [], true, false),
+			],
+		};
 	}, []);
-	const [overlay, setOverlay] = useState({ left: 0, right: 0, bottom: 0 });
+	const [overlay, setOverlay] = useState<ReturnType<typeof measureOverlay>>({ left: 0, right: 0, bottom: 0, width: 0, height: 0, corners: [] });
 	useLayoutEffect(() => {
 		const next = measureOverlay();
-		setOverlay((previous) => (previous.left === next.left && previous.right === next.right && previous.bottom === next.bottom ? previous : next));
+		setOverlay((previous) => (JSON.stringify(previous) === JSON.stringify(next) ? previous : next));
 	});
 	const paddingFor = useCallback(
 		({ left, right }: { left: number; right: number }) => {
@@ -133,12 +162,22 @@ function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: 
 		},
 		[compact],
 	);
-	// The zoom strip only stands in the drawing's way below 640px; from 640px it sits in a corner the fit already keeps clear.
+	const drawing = useMemo(() => {
+		if (!graph) return null;
+		const xs = graph.nodes.map((node) => node.position.x);
+		const ys = graph.nodes.map((node) => node.position.y);
+		return { width: Math.max(...xs) - Math.min(...xs) + NODE_WIDTH, height: Math.max(...ys) - Math.min(...ys) + NODE_HEIGHT };
+	}, [graph]);
+	// From 768px the fit goes below or beside each corner panel, whichever draws the drawing larger (builder feedback: a
+	// 10-module drawing came out at 0.49 under the revision table), with room for any revision clouds all round. Below
+	// that the zoom strip only stands in the drawing's way below 640px; from 640px it sits in a corner the fit already
+	// keeps clear.
 	const padding = useMemo(() => {
+		if (!narrow && drawing) return clearPadding(drawing, overlay, overlay.corners, PAD_DESK, FIT_MAX_ZOOM, marks?.size ? CLOUD_REACH : undefined);
 		const room = paddingFor(overlay);
 		return compact ? { ...room, bottom: Math.max(room.bottom, PAD_STRIP) } : room;
-	}, [paddingFor, overlay, compact]);
-	const fitViewOptions = useMemo(() => ({ padding }), [padding]);
+	}, [narrow, drawing, marks, paddingFor, overlay, compact]);
+	const fitViewOptions = useMemo(() => (narrow ? { padding } : { padding, maxZoom: FIT_MAX_ZOOM }), [narrow, padding]);
 	// Measured when a step flies, not taken from the last render: entering the tour folds panels in that same commit.
 	const tourPadding = useRef(() => padding);
 	tourPadding.current = () => {

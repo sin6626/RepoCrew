@@ -1,5 +1,5 @@
 import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
-import { Check } from "lucide-react";
+import { Check, PanelRightOpen } from "lucide-react";
 import { useState, type CSSProperties } from "react";
 import type { RepoNodeData } from "../../lib/graph";
 import { t, type Lang } from "../../lib/i18n";
@@ -25,7 +25,11 @@ function cloudPath(width: number, height: number, scallop: number): string {
 	const run = (count: number, x: number, y: number, r: number) => ` a${r},${r} 0 0 1 ${x},${y}`.repeat(count);
 	return `M0,0${run(across, dx, 0, dx / 2)}${run(down, 0, dy, dy / 2)}${run(across, -dx, 0, dx / 2)}${run(down, 0, -dy, dy / 2)}Z`;
 }
-const CLOUD = cloudPath(240 + CLOUD_PAD * 2, 88 + CLOUD_PAD * 2, 20);
+const SCALLOP = 20;
+const CLOUD = cloudPath(240 + CLOUD_PAD * 2, 88 + CLOUD_PAD * 2, SCALLOP);
+// How far a cloud reaches past its card, in flow px: its scallops, and above them the △ tags at -top-7.
+const CLOUD_OUT = CLOUD_PAD + 1 + SCALLOP / 2;
+export const CLOUD_REACH = { top: 28, right: CLOUD_OUT, bottom: CLOUD_OUT, left: CLOUD_OUT };
 const CLOUD_MS = 480;
 const CLOUD_STAGGER = 180;
 
@@ -69,15 +73,17 @@ function RevisionCloud({ marks, dim, live, cloudsAt }: { marks: number[]; dim: b
 
 /**
  * TechStack 6.6 node card: a fixed 240x88 sheet, so the four languages never change the layout. A dimmed node is a
- * dashed construction outline with ink-3 text, not a faded card.
+ * dashed construction outline with ink-3 text, not a faded card. Hovered, the sheet turns to paper (and its dark
+ * outline lightens); hovered or keyboard-focused, a drawer icon shows by the file count: a click opens the module's
+ * files and excerpts (builder feedback).
  */
 export function RepoNode({ data, selected }: NodeProps<CanvasNode>) {
 	const { node, badges, lang, dim, marks, live, cloudsAt } = data;
 	const files = node.files.length === 1 ? t("drawing.filesOne", {}, lang) : t("drawing.files", { n: node.files.length }, lang);
 	return (
 		<div
-			className={`relative flex h-[88px] w-[240px] flex-col rounded-xs border-[1.25px] px-3 pt-2 transition-[border-color,background-color,color] duration-150 motion-reduce:transition-none ${
-				dim ? "border-dashed border-construction bg-transparent text-ink-3" : "border-node-border bg-sheet text-ink-1"
+			className={`group relative flex h-[88px] w-[240px] flex-col rounded-xs border-[1.25px] px-3 pt-2 transition-[border-color,background-color,color] duration-150 motion-reduce:transition-none ${
+				dim ? "border-dashed border-construction bg-transparent text-ink-3 hover:border-ink-3" : "border-node-border bg-sheet text-ink-1 hover:bg-paper dark:hover:border-ink-1"
 			} ${selected ? "shadow-[0_0_0_1px_var(--ink-1)] dark:border-ink-1" : ""}`}
 		>
 			<Handle type="target" position={Position.Left} isConnectable={false} className={HANDLE} />
@@ -85,7 +91,10 @@ export function RepoNode({ data, selected }: NodeProps<CanvasNode>) {
 			{/* Below 768px a fitted drawing is small on screen: the role and the title are set larger in the same 240x88 card. */}
 			<div className="flex h-4 items-center justify-between font-mono text-11 tabular-nums max-md:text-12">
 				<span className={`rounded-xs border px-1 leading-[14px] tracking-label ${dim ? "border-construction" : "border-hairline text-ink-2"}`}>{t(`drawing.kind.${node.kind}`, {}, lang)}</span>
-				<span className="text-ink-3">{files}</span>
+				<span className="flex items-center gap-1 text-ink-3 transition-colors duration-150 group-hover:text-ink-1 in-focus-visible:text-ink-1">
+					{files}
+					<PanelRightOpen aria-hidden className="size-3 opacity-0 transition-opacity duration-150 group-hover:opacity-100 in-focus-visible:opacity-100" />
+				</span>
 			</div>
 			<p className="mt-2 line-clamp-2 text-14 leading-5 font-medium [overflow-wrap:anywhere] max-md:text-20 max-md:leading-6">{node.label}</p>
 			{badges && (badges.risks > 0 || badges.highlights > 0) && (
