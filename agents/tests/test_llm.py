@@ -185,11 +185,13 @@ def test_strict_audit_schema_leaves_node_ids_to_the_coordinator():
 	assert finding["properties"]["severity"] == {"anyOf": [{"enum": ["low", "medium", "high"], "type": "string"}, {"type": "null"}]}
 
 
-def test_texts_schema_pins_the_exact_keys():
-	assert texts_schema(["headline", "nodes.0.label"]) == {
+def test_texts_schema_is_a_list_of_exactly_as_many_id_and_text_pairs():
+	"""A list, not an object keyed by field: ASI:One's strict mode reorders object keys, a list keeps its order."""
+	entry = {"type": "object", "properties": {"id": {"type": "string"}, "text": {"type": "string"}}, "required": ["id", "text"], "additionalProperties": False}
+	assert texts_schema(13) == {
 		"type": "object",
-		"properties": {"headline": {"type": "string"}, "nodes.0.label": {"type": "string"}},
-		"required": ["headline", "nodes.0.label"],
+		"properties": {"texts": {"type": "array", "items": entry, "minItems": 13, "maxItems": 13}},
+		"required": ["texts"],
 		"additionalProperties": False,
 	}
 

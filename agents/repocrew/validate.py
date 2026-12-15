@@ -1,4 +1,5 @@
 import re
+from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
@@ -30,11 +31,14 @@ _DANGLING_LINK = re.compile(rf"!?\[([^\]\n]{{0,{LINK_LABEL_MAX}}})\]\([^)\n]{{0,
 _URL_TAIL = ".,;:!?)"
 _CODE_FENCE = re.compile(r"```.*?(?:```|$)", re.DOTALL)
 _SPACES = re.compile(r"[ \t]{2,}")
+_CODE_SPAN = re.compile(r"`[^`\n]+`")
+# The translatable fields of each list, keyed by the field that identifies an item: an item's text is found by its id
+# (a tour step's index), never by its position in the list.
 _LOCALIZED_FIELDS = {
-	"nodes": ("label", "summary"),
-	"edges": ("label",),
-	"tour": ("title", "narration"),
-	"findings": ("title", "detail"),
+	"nodes": ("node", "id", ("label", "summary")),
+	"edges": ("edge", "id", ("label",)),
+	"tour": ("tour step", "index", ("title", "narration")),
+	"findings": ("finding", "id", ("title", "detail")),
 }
 
 
@@ -91,46 +95,67 @@ def sanitize_text(text: str) -> str:
 	return _SPACES.sub(" ", text).strip()
 
 
-def localized_texts(value: ArchitectureMap | AuditReport) -> dict[str, str]:
-	data = value.dict()
-	texts = {"headline": data["headline"]}
-	for collection, names in _LOCALIZED_FIELDS.items():
-		for index, item in enumerate(data.get(collection, [])):
+def _text_slots(data: dict) -> dict[str, tuple[dict, str]]:
+	"""Each text field as key -> (the item that holds it, field name). A key names its item by id, as in
+	`findings.<id>.detail` or `tour.<index>.title`, so a text can only ever land on that one item. Ids must be unique."""
+	slots = {"headline": (data, "headline")}
+	for collection, (kind, id_field, names) in _LOCALIZED_FIELDS.items():
+		for item in data.get(collection, []):
 			for name in names:
-				texts[f"{collection}.{index}.{name}"] = item[name]
-	return texts
+				key = f"{collection}.{item[id_field]}.{name}"
+				if key in slots:
+					raise InvalidOutput(f"duplicate {kind} ids", retryable=True)
+				slots[key] = (item, name)
+	return slots
+
+
+def localized_texts(value: ArchitectureMap | AuditReport) -> dict[str, str]:
+	return {key: item[name] for key, (item, name) in _text_slots(value.dict()).items()}
 
 
 def with_texts(value: Localized, texts: dict[str, str]) -> Localized:
-	if texts.keys() != localized_texts(value).keys():
-		raise InvalidOutput("localized keys differ from the source structure", retryable=True)
 	data = value.dict()
-	for path, text in texts.items():
-		*parents, leaf = path.split(".")
-		target = data
-		for part in parents:
-			target = target[int(part)] if isinstance(target, list) else target[part]
-		target[leaf] = text
+	slots = _text_slots(data)
+	if texts.keys() != slots.keys():
+		raise InvalidOutput("localized keys differ from the source structure", retryable=True)
+	for key, text in texts.items():
+		item, name = slots[key]
+		item[name] = text
 	return type(value).parse_obj(data)
 
 
-def checked_texts(texts: dict[str, str], keys: Iterable[str], lang: Lang) -> dict[str, str]:
-	if texts.keys() != set(keys):
-		raise InvalidOutput("localized keys differ from the source structure", retryable=True)
-	cleaned = {path: sanitize_text(text) for path, text in texts.items()}
-	if not language_ok(cleaned.values(), lang):
+def aligned_texts(source: dict[str, str], translated: Iterable[tuple[str, str]], lang: Lang) -> dict[str, str]:
+	"""Binds each translation to its source text by id. An item (a node, edge, tour step or finding) keeps all its source
+	texts when the output misses or repeats the id of one of them, or when a translation lost a code span of its source:
+	the sign of a text written under another id. ASI:One's strict mode reorders the keys of an object, and with keys by
+	list position the model moved every flask finding one place up. Ids the output invents are ignored. At least one
+	text must be translated, and the translated ones must be in `lang`."""
+	pairs = list(translated)
+	seen = Counter(key for key, _ in pairs)
+	offered = {key: sanitize_text(text) for key, text in pairs if seen[key] == 1}
+	rejected = {_item(key) for key, original in source.items() if not _keeps_code_spans(original, offered.get(key, ""))}
+	texts = {key: original if _item(key) in rejected else offered[key] for key, original in source.items()}
+	translated_texts = [text for key, text in texts.items() if text != source[key]]
+	if not translated_texts or not language_ok(translated_texts, lang):
 		raise InvalidOutput(f"output language does not match {lang}", retryable=True)
-	return cleaned
+	return texts
 
 
 def localize(source: Localized, texts: dict[str, str], lang: Lang) -> Localized:
-	return with_texts(source, checked_texts(texts, localized_texts(source).keys(), lang))
+	return with_texts(source, aligned_texts(localized_texts(source), texts.items(), lang))
+
+
+def _item(key: str) -> str:
+	"""`findings.<id>.detail` -> `findings.<id>`: field names have no dot, so the last one ends the item's key."""
+	return key.rsplit(".", 1)[0]
+
+
+def _keeps_code_spans(source: str, translation: str) -> bool:
+	return bool(translation) and set(_CODE_SPAN.findall(source)) <= set(_CODE_SPAN.findall(translation))
 
 
 def repair_map(value: ArchitectureMap, snapshot: RepoSnapshot, lang: Lang) -> Repaired[ArchitectureMap]:
-	value = _clean_texts(value, lang)
-	_require_unique("node", [node.id for node in value.nodes])
-	_require_unique("edge", [edge.id for edge in value.edges])
+	value = _clean_texts(value, lang)  # also rejects duplicate node, edge and tour step ids
 	notes: list[str] = []
 	refs = _RefChecker(snapshot, notes)
 
@@ -171,8 +196,7 @@ def repair_map(value: ArchitectureMap, snapshot: RepoSnapshot, lang: Lang) -> Re
 
 
 def repair_audit(value: AuditReport, snapshot: RepoSnapshot, lang: Lang) -> Repaired[AuditReport]:
-	value = _clean_texts(value, lang)
-	_require_unique("finding", [finding.id for finding in value.findings])
+	value = _clean_texts(value, lang)  # also rejects duplicate finding ids
 	notes: list[str] = []
 	refs = _RefChecker(snapshot, notes)
 
@@ -264,13 +288,10 @@ class _RefChecker:
 
 
 def _clean_texts(value: Localized, lang: Lang) -> Localized:
-	texts = localized_texts(value)
-	return with_texts(value, checked_texts(texts, texts.keys(), lang))
-
-
-def _require_unique(kind: str, ids: list[str]) -> None:
-	if len(ids) != len(set(ids)):
-		raise InvalidOutput(f"duplicate {kind} ids", retryable=True)
+	texts = {key: sanitize_text(text) for key, text in localized_texts(value).items()}
+	if not language_ok(texts.values(), lang):
+		raise InvalidOutput(f"output language does not match {lang}", retryable=True)
+	return with_texts(value, texts)
 
 
 def _check_map_counts(value: ArchitectureMap, snapshot: RepoSnapshot) -> None:

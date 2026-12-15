@@ -103,15 +103,25 @@ def test_two_prompts_use_different_markers(flask_snapshot):
 	assert first != second
 
 
-@respx.mock
-async def test_localize_keeps_structure_and_rejects_changed_keys(llm, flask_en, flask_analysis):
-	zh = flask_analysis("zh")
-	respx.post("https://asi.test/v1/chat/completions").mock(return_value=sse(localized_texts(zh.map)))
-	assert (await localize_map(llm, flask_en.map, "en", "zh")).value == zh.map
+def entries(texts: dict[str, str]) -> dict:
+	return {"texts": [{"id": key, "text": text} for key, text in texts.items()]}
 
-	broken = localized_texts(zh.audit)
-	broken.pop("headline")
-	respx.post("https://asi.test/v1/chat/completions").mock(return_value=sse(broken))
+
+@respx.mock
+async def test_localize_sends_id_and_text_pairs_and_binds_the_answer_by_id(llm, flask_en, flask_analysis):
+	zh = flask_analysis("zh")
+	answer = entries(localized_texts(zh.map))
+	route = respx.post("https://asi.test/v1/chat/completions").mock(return_value=sse({"texts": answer["texts"][::-1]}))
+	assert (await localize_map(llm, flask_en.map, "en", "zh")).value == zh.map
+	body = json.loads(route.calls.last.request.content)
+	assert json.loads(body["messages"][1]["content"]) == entries(localized_texts(flask_en.map))
+	assert body["response_format"]["json_schema"]["schema"]["properties"]["texts"]["minItems"] == len(answer["texts"])
+
+
+@respx.mock
+async def test_localize_rejects_an_object_keyed_by_field(llm, flask_en, flask_analysis):
+	"""The shape ASI:One reordered: it goes to the fallback model, and fails when that one breaks too."""
+	respx.post("https://asi.test/v1/chat/completions").mock(return_value=sse(localized_texts(flask_analysis("zh").audit)))
 	respx.post("https://fallback.test/v1/chat/completions").mock(return_value=sse(["not", "an", "object"]))
 	with pytest.raises(LLMError) as raised:
 		await localize_audit(llm, flask_en.audit, "en", "zh")

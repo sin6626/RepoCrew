@@ -20,7 +20,7 @@ from repocrew.models import (
 	RepoSnapshot,
 )
 from repocrew.runtime import specialist_agent, use_fresh_event_loop
-from repocrew.validate import InvalidOutput, checked_texts, is_tiny, localized_texts, repair_map, with_texts
+from repocrew.validate import InvalidOutput, aligned_texts, is_tiny, localized_texts, repair_map, with_texts
 
 MAP_SCHEMA = item_bounds(strict_json_schema(ArchitectureMap), nodes=(3, 10), edges=(2, 24), tour=(5, 5))
 # A repository with 1 or 2 source files may map to a single module with no connection; the tour keeps its 5 steps.
@@ -42,9 +42,9 @@ async def translate_texts(llm: LLM, texts: dict[str, str], from_lang: Lang, lang
 	return await llm.complete(
 		prompts.localize_messages(texts, from_lang, lang),
 		"LocalizedTexts",
-		texts_schema(texts),
+		texts_schema(len(texts)),
 		LOCALIZE_MAX_TOKENS,
-		lambda text: checked_texts(parse_texts(text), texts.keys(), lang),
+		lambda text: aligned_texts(texts, parse_texts(text), lang),
 	)
 
 
@@ -53,11 +53,12 @@ async def localize_map(llm: LLM, source: ArchitectureMap, from_lang: Lang, lang:
 	return replace(completion, value=with_texts(source, completion.value))
 
 
-def parse_texts(text: str) -> dict[str, str]:
-	texts = json.loads(text)
-	if not isinstance(texts, dict) or not all(isinstance(value, str) for value in texts.values()):
-		raise InvalidOutput("localized output is not a flat object of strings", retryable=True)
-	return texts
+def parse_texts(text: str) -> list[tuple[str, str]]:
+	entries = json.loads(text)
+	entries = entries.get("texts") if isinstance(entries, dict) else None
+	if not isinstance(entries, list) or not all(isinstance(e, dict) and isinstance(e.get("id"), str) and isinstance(e.get("text"), str) for e in entries):
+		raise InvalidOutput("localized output is not a list of id and text pairs", retryable=True)
+	return [(entry["id"], entry["text"]) for entry in entries]
 
 
 async def answer_map(llm: LLM, request: ArchitectRequest) -> ArchitectResponse:

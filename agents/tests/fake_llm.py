@@ -65,9 +65,9 @@ def reply_for(body: dict, duel_fault: str | None = None) -> dict:
 		return analysis.map.dict()
 	if schema["name"] == "AuditReport":
 		return {**analysis.audit.dict(), "findings": [{k: v for k, v in f.items() if k != "nodeIds"} for f in analysis.audit.dict()["findings"]]}
-	keys = schema["schema"]["required"]
-	texts = localized_texts(analysis.map if "nodes.0.label" in keys else analysis.audit)
-	return {key: texts[key] for key in keys}
+	keys = [entry["id"] for entry in json.loads(body["messages"][1]["content"])["texts"]]
+	texts = localized_texts(analysis.map if any(key.startswith("nodes.") for key in keys) else analysis.audit)
+	return {"texts": [{"id": key, "text": texts[key]} for key in keys]}
 
 
 def make_app(delay: float = 0.0, bad_json: bool = False, stall: float = 0.0, duel_fault: str | None = None) -> web.Application:

@@ -133,11 +133,20 @@ async def test_localize_skips_scout_and_keeps_the_structure(flask_snapshot, flas
 	assert log.events[-1].runStatus == "done"
 
 
-async def test_localize_with_changed_keys_fails(flask_snapshot, flask_en, flask_analysis):
-	broken = localized_texts(flask_analysis("zh").map)
+async def test_localize_keeps_the_source_text_of_a_missing_key(flask_snapshot, flask_en, flask_analysis):
+	zh = flask_analysis("zh")
+	broken = localized_texts(zh.map)
 	broken.pop("headline")
 	log = RunRegistry(ADDRESSES).create()
-	request = fake_request(flask_snapshot, flask_en, localized={"map": broken, "audit": localized_texts(flask_analysis("zh").audit)})
+	request = fake_request(flask_snapshot, flask_en, localized={"map": broken, "audit": localized_texts(zh.audit)})
+	analysis = await Orchestrator(request, FAST).localize(log, flask_en, "zh")
+	assert analysis.map == zh.map.copy(update={"headline": flask_en.map.headline})
+	assert analysis.audit == zh.audit
+
+
+async def test_localize_with_nothing_translated_fails(flask_snapshot, flask_en, flask_analysis):
+	log = RunRegistry(ADDRESSES).create()
+	request = fake_request(flask_snapshot, flask_en, localized={"map": localized_texts(flask_en.map), "audit": localized_texts(flask_analysis("zh").audit)})
 	assert await Orchestrator(request, FAST).localize(log, flask_en, "zh") is None
 	assert (log.events[-1].runStatus, log.events[-1].error) == ("failed", "llm_invalid_output")
 

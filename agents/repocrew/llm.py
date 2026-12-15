@@ -6,7 +6,7 @@ import logging
 import os
 import re
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Generic, TypeVar
 
@@ -267,9 +267,12 @@ def item_bounds(schema: dict, **bounds: tuple[int, int]) -> dict:
 	return schema
 
 
-def texts_schema(keys: Iterable[str]) -> dict:
-	keys = list(keys)
-	return {"type": "object", "properties": {key: {"type": "string"} for key in keys}, "required": keys, "additionalProperties": False}
+def texts_schema(count: int) -> dict:
+	"""A list of `count` id and text pairs. ASI:One's strict mode writes the keys of an object in alphabetical order, but
+	a list in the order of the input, and each translation then comes right after the id it belongs to."""
+	entry = {"type": "object", "properties": {"id": {"type": "string"}, "text": {"type": "string"}}, "required": ["id", "text"], "additionalProperties": False}
+	texts = {"type": "array", "items": entry, "minItems": count, "maxItems": count}
+	return {"type": "object", "properties": {"texts": texts}, "required": ["texts"], "additionalProperties": False}
 
 
 def _model_classes(model: type[Contract]) -> dict[str, type[Contract]]:

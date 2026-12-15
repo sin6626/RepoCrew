@@ -36,7 +36,8 @@ _AUDITOR_TASK = """You are Auditor, a senior code reviewer on the RepoCrew team.
 - headline is one sentence verdict on the codebase."""
 
 _LOCALIZE_TASK = """You translate RepoCrew analysis text from {from_language} into {language}.
-- The input is a JSON object of text fields. Return a JSON object with exactly the same keys and the translated text as values.
+- The input is a JSON object whose "texts" list holds text fields, each with an "id" and a "text".
+- Return the same list in the same order. Copy each "id" exactly, and next to it put the translation of that same entry's "text". Never move a text to another id.
 - Keep anything inside backticks, file paths, code identifiers, product names, and the agent names Scout, Architect, and Auditor unchanged.
 - Keep each value about as long as the source and keep the same meaning. Never add a URL, a link, or a code block."""
 
@@ -99,7 +100,7 @@ def localize_messages(texts: dict[str, str], from_lang: Lang, lang: Lang) -> lis
 	task = _LOCALIZE_TASK.format(from_language=LANGUAGE_NAMES[from_lang], language=LANGUAGE_NAMES[lang])
 	return [
 		{"role": "system", "content": f"{task}\nTarget language code: {lang}."},
-		{"role": "user", "content": json.dumps(texts, ensure_ascii=False)},
+		{"role": "user", "content": json.dumps({"texts": [{"id": key, "text": text} for key, text in texts.items()]}, ensure_ascii=False)},
 	]
 
 

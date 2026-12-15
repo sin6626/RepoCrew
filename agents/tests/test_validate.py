@@ -1,3 +1,5 @@
+import random
+
 import pytest
 
 from conftest import tiny_map
@@ -5,6 +7,7 @@ from repocrew.duel import compute_metrics
 from repocrew.models import FileRef
 from repocrew.validate import (
 	InvalidOutput,
+	aligned_texts,
 	backfill_node_ids,
 	localize,
 	localized_texts,
@@ -240,14 +243,94 @@ def test_localize_fills_the_same_structure_with_new_text(flask_en, flask_analysi
 	assert localize(flask_en.audit, localized_texts(zh.audit), "zh") == zh.audit
 
 
-def test_localize_rejects_missing_or_extra_keys(flask_en):
+def test_with_texts_needs_exactly_the_source_keys(flask_en):
 	texts = localized_texts(flask_en.map)
-	missing = {k: v for k, v in texts.items() if k != "nodes.0.label"}
+	missing = {k: v for k, v in texts.items() if k != "nodes.app.label"}
 	with pytest.raises(InvalidOutput, match="keys differ") as raised:
 		with_texts(flask_en.map, missing)
 	assert raised.value.retryable is True
 	with pytest.raises(InvalidOutput, match="keys differ"):
-		with_texts(flask_en.map, texts | {"nodes.10.label": "extra"})
+		with_texts(flask_en.map, texts | {"nodes.ghost.label": "extra"})
+
+
+def blank(value):
+	"""What localization must never touch: ids, kinds, files, evidence, severity, node and focus ids, and their order."""
+	return with_texts(value, dict.fromkeys(localized_texts(value), ""))
+
+
+def test_texts_are_keyed_by_item_id_not_by_list_position(flask_en):
+	texts = localized_texts(flask_en.audit)
+	assert list(texts)[:3] == ["headline", "findings.f1.title", "findings.f1.detail"]
+	assert "tour.1.title" in localized_texts(flask_en.map)
+	reordered = flask_en.audit.copy(update={"findings": flask_en.audit.findings[::-1]})
+	assert with_texts(reordered, texts) == reordered
+
+
+@pytest.mark.parametrize("target", ["map", "audit"])
+@pytest.mark.parametrize("order", ["reversed", "shuffled"])
+def test_translations_bind_by_id_in_any_order(flask_en, flask_analysis, target, order):
+	source, zh = getattr(flask_en, target), getattr(flask_analysis("zh"), target)
+	entries = list(localized_texts(zh).items())
+	entries = entries[::-1] if order == "reversed" else random.Random(7).sample(entries, len(entries))
+	assert with_texts(source, aligned_texts(localized_texts(source), entries, "zh")) == zh
+
+
+def test_a_missing_repeated_or_invented_id_keeps_the_source_text_of_its_item(flask_en, flask_analysis):
+	en_texts, zh_texts = localized_texts(flask_en.audit), localized_texts(flask_analysis("zh").audit)
+	entries = [(k, v) for k, v in zh_texts.items() if k != "findings.f2.title"]
+	entries += [("findings.f3.detail", "重复的译文"), ("findings.ghost.title", "幽灵"), ("findings.0.title", "按位置的键")]
+	texts = aligned_texts(en_texts, entries, "zh")
+	kept = {k for k in texts if texts[k] == en_texts[k]}
+	assert kept == {"findings.f2.title", "findings.f2.detail", "findings.f3.title", "findings.f3.detail"}
+	assert all(texts[k] == zh_texts[k] for k in texts.keys() - kept)
+
+
+def test_a_text_written_under_another_id_is_caught_by_its_code_spans(flask_en, flask_analysis):
+	"""The captured ASI:One failure: each finding's translation landed under the id before it, the first one last. A
+	finding whose source has a code span keeps its source text. One without a span cannot show the move: the id and
+	text list (texts_schema) is what keeps the model from making it."""
+	source, zh_texts = flask_en.audit, localized_texts(flask_analysis("zh").audit)
+	ids = [finding.id for finding in source.findings]
+	shifted = {"headline": zh_texts["headline"]}
+	for this, other in zip(ids, ids[1:] + ids[:1]):
+		for name in ("title", "detail"):
+			shifted[f"findings.{this}.{name}"] = zh_texts[f"findings.{other}.{name}"]
+	localized = localize(source, shifted, "zh")
+	assert blank(localized) == blank(source)
+	anchored = [(before, after) for before, after in zip(source.findings, localized.findings) if "`" in before.title + before.detail]
+	assert len(anchored) == 5
+	assert all((after.title, after.detail) == (before.title, before.detail) for before, after in anchored)
+
+
+def test_an_output_with_no_usable_translation_is_rejected_for_retry(flask_en):
+	texts = localized_texts(flask_en.audit)
+	for entries in ([], list(texts.items()), list(texts.items()) * 2):
+		with pytest.raises(InvalidOutput, match="language does not match zh") as raised:
+			aligned_texts(texts, entries, "zh")
+		assert raised.value.retryable is True
+
+
+@pytest.mark.parametrize("seed", range(40))
+def test_no_model_output_moves_evidence_severity_or_ids(flask_en, flask_analysis, seed):
+	"""Shuffled, dropped, repeated, swapped and invented entries: the structure stays the source's, and every text is its
+	own source text or the translation given under its own id."""
+	rng = random.Random(seed)
+	for target in ("map", "audit"):
+		source = getattr(flask_en, target)
+		en_texts, zh_texts = localized_texts(source), localized_texts(getattr(flask_analysis("zh"), target))
+		entries = [entry for entry in rng.sample(list(zh_texts.items()), len(zh_texts)) if rng.random() > 0.2]
+		entries += rng.sample(entries, 3) + [("findings.f9.title", "幽灵"), ("nodes.0.label", "按位置的键")]
+		first, second = rng.sample(range(len(entries)), 2)
+		entries[first], entries[second] = (entries[first][0], entries[second][1]), (entries[second][0], entries[first][1])
+		try:
+			texts = aligned_texts(en_texts, entries, "zh")
+		except InvalidOutput:
+			continue
+		assert blank(with_texts(source, texts)) == blank(source)
+		offered = {}
+		for key, text in entries:
+			offered.setdefault(key, []).append(text)
+		assert all(text == en_texts[key] or offered.get(key) == [text] for key, text in texts.items())
 
 
 def test_shuffled_tour_comes_back_in_index_order(flask_en, flask_snapshot):
