@@ -15,6 +15,13 @@ from repocrew.validate import localized_texts
 FIXTURES = Path(__file__).resolve().parents[2] / "shared" / "fixtures"
 
 
+def as_written(map_: dict) -> dict:
+	"""A map as the model writes it: architect gives it `relations` for edges and `sources` for a node's files."""
+	written = {key: value for key, value in map_.items() if key != "edges"} | {"relations": map_["edges"]}
+	written["nodes"] = [{key: value for key, value in node.items() if key != "files"} | {"sources": node["files"]} for node in map_["nodes"]]
+	return written
+
+
 # Follow-up answers (PRD V2-01) cite real flask paths, with a line range inside the snapshot's app.py excerpt.
 ASK_ANSWERS = {
 	"en": "Requests enter through `src/flask/app.py:104-143`, where the app object builds a request context and dispatches the view. The context itself lives in `src/flask/ctx.py`.",
@@ -62,7 +69,7 @@ def reply_for(body: dict, duel_fault: str | None = None) -> dict:
 	if schema["name"] == "DuelVerdict":
 		return duel_reply(body, lang, duel_fault)
 	if schema["name"] == "ArchitectureMap":
-		return analysis.map.dict()
+		return as_written(analysis.map.dict())
 	if schema["name"] == "AuditReport":
 		return {**analysis.audit.dict(), "findings": [{k: v for k, v in f.items() if k != "nodeIds"} for f in analysis.audit.dict()["findings"]]}
 	keys = [entry["id"] for entry in json.loads(body["messages"][1]["content"])["texts"]]

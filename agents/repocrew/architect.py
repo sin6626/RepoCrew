@@ -22,9 +22,41 @@ from repocrew.models import (
 from repocrew.runtime import specialist_agent, use_fresh_event_loop
 from repocrew.validate import InvalidOutput, aligned_texts, is_tiny, localized_texts, repair_map, with_texts
 
-MAP_SCHEMA = item_bounds(strict_json_schema(ArchitectureMap), nodes=(3, 10), edges=(2, 24), tour=(5, 5))
+# ASI:One's strict mode writes the keys of an object in alphabetical order. Under the contract names the model wrote
+# edges before nodes, to modules it then had no room for (14 to 16 of 24 flask edges pointed at no node), and a node's
+# files before its id, one file each. The model gets names that sort into reading order (headline, nodes, relations,
+# tour; id, kind, label, sources, summary), and parse_map gives the contract names back.
+_MODEL_NAMES = {"edges": "relations", "files": "sources"}
+
+
+def _map_schema(nodes: tuple[int, int], edges: tuple[int, int]) -> dict:
+	schema = item_bounds(strict_json_schema(ArchitectureMap), nodes=nodes, edges=edges, tour=(5, 5))
+	node = schema["$defs"]["GraphNode"]
+	node["properties"]["files"] |= {"minItems": 1, "maxItems": prompts.MAX_NODE_FILES}
+	_rename(schema, "edges")
+	_rename(node, "files")
+	return schema
+
+
+def _rename(schema: dict, name: str) -> None:
+	model_name = _MODEL_NAMES[name]
+	schema["properties"] = {model_name if key == name else key: value for key, value in schema["properties"].items()}
+	schema["required"] = [model_name if key == name else key for key in schema["required"]]
+
+
+def parse_map(text: str) -> ArchitectureMap:
+	data = json.loads(text)
+	nodes = data.get("nodes") if isinstance(data, dict) else None
+	for item in [data, *(nodes if isinstance(nodes, list) else [])]:
+		for name, model_name in _MODEL_NAMES.items():
+			if isinstance(item, dict) and model_name in item:
+				item[name] = item.pop(model_name)
+	return ArchitectureMap.parse_obj(data)
+
+
+MAP_SCHEMA = _map_schema(nodes=(3, 10), edges=(2, 24))
 # A repository with 1 or 2 source files may map to a single module with no connection; the tour keeps its 5 steps.
-TINY_MAP_SCHEMA = item_bounds(strict_json_schema(ArchitectureMap), nodes=(1, 10), edges=(0, 24), tour=(5, 5))
+TINY_MAP_SCHEMA = _map_schema(nodes=(1, 10), edges=(0, 24))
 # G-A: ASI:One's strict mode pretty-prints JSON, so a real map ran to 10 to 13.5k characters and 2500 tokens cut it off.
 MAP_MAX_TOKENS = 8000
 LOCALIZE_MAX_TOKENS = 6000
@@ -32,7 +64,7 @@ LOCALIZE_MAX_TOKENS = 6000
 
 async def generate_map(llm: LLM, snapshot: RepoSnapshot, lang: Lang) -> Completion[ArchitectureMap]:
 	def parse(text: str) -> ArchitectureMap:
-		return repair_map(ArchitectureMap.parse_raw(text), snapshot, lang).value
+		return repair_map(parse_map(text), snapshot, lang).value
 
 	schema = TINY_MAP_SCHEMA if is_tiny(snapshot) else MAP_SCHEMA
 	return await llm.complete(prompts.architect_messages(snapshot, lang), "ArchitectureMap", schema, MAP_MAX_TOKENS, parse)
