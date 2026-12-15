@@ -3,7 +3,7 @@
 | 项 | 值 |
 | --- | --- |
 | 状态 | 已锁定（Sin 于 2026-12-13 按推荐拍板） |
-| 需求依据 | `PRD.md` 已冻结 v1.0（commit `d6e6166`） |
+| 需求依据 | `PRD.md` 已冻结 v1.0（commit `0f2a1e6`） |
 | 来源 | Main 后端选型报告、UI Agent 阶段 2 调研报告与方向 A 双主题补充，三份均写于 2026-12-13 |
 | 版本核对 | 2026-12-13 查 PyPI、npm registry 与 GitHub releases |
 
