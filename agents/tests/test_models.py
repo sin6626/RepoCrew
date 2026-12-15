@@ -225,7 +225,7 @@ def test_envelope_payload_is_base64_of_the_model_json(flask_snapshot):
 
 
 def worst_case_map(tag: str) -> ArchitectureMap:
-	"""Far past what Architect's 2500-token answer (or a 3000-token translation) can hold: 10 nodes, 24 edges, 5 steps, long CJK text."""
+	"""Past what Architect's 8000-token answer (pretty-printed by ASI:One) or a 6000-token translation holds: 10 nodes, 24 edges, 5 steps, long CJK text."""
 	cjk = "架" * 160
 	ref = lambda i: FileRef(path=f"src/{tag}/" + "深" * 30 + f"/module_{i:02}.py", startLine=1, endLine=150)
 	nodes = [GraphNode(id=f"node-{i}", kind="service", label="模" * 24, summary=cjk, files=[ref(j) for j in range(5)]) for i in range(10)]

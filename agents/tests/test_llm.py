@@ -144,7 +144,8 @@ def test_endpoints_come_from_the_environment(monkeypatch):
 	monkeypatch.setenv("ASI_ONE_BASE_URL", "http://127.0.0.1:8799/v1")
 	primary, fallback = endpoints_from_env()
 	assert primary.base_url == "http://127.0.0.1:8799/v1"
-	assert fallback == Endpoint("fallback", "https://fallback.test/v1", "f", "fast")
+	assert fallback == Endpoint("fallback", "https://fallback.test/v1", "f", "fast", stream_structured=False)
+	assert primary.stream_structured and fallback.extra_body is None
 
 
 def _walk(schema):
@@ -304,3 +305,58 @@ async def test_stream_text_that_breaks_midway_ends_with_an_error_instead_of_rest
 	with pytest.raises(LLMError) as raised:
 		await llm.stream_text([{"role": "user", "content": "q"}], 300, pieces.append)
 	assert raised.value.code == "llm_unavailable" and pieces == ["half an "] and not fallback.called
+
+
+WORKERS_AI = Endpoint("fallback", "https://fallback.test/v1", "key-b", "@cf/meta/llama-3.3-70b-instruct-fp8-fast", stream_structured=False)
+
+
+def whole(text: str | None) -> httpx.Response:
+	return httpx.Response(200, json={"id": "c", "object": "chat.completion", "created": 0, "model": "m", "choices": [{"index": 0, "message": {"role": "assistant", "content": text}, "finish_reason": "stop"}]})
+
+
+@pytest.fixture
+async def workers_ai():
+	client = LLM(PRIMARY, WORKERS_AI, first_token_timeout=0.3)
+	yield client
+	await client.aclose()
+
+
+@respx.mock
+async def test_a_fallback_that_cannot_stream_json_answers_structured_calls_in_one_piece(workers_ai, caplog):
+	"""G-A: Workers AI corrupts streamed json_schema output, so the fallback asks without streaming, and without enable_thinking."""
+	respx.post(PRIMARY_URL).mock(return_value=httpx.Response(401, json={"error": {"message": "failed to authenticate user"}}))
+	fallback = respx.post(FALLBACK_URL).mock(return_value=whole('{"ok": true}'))
+	with caplog.at_level(logging.WARNING, logger="repocrew.llm"):
+		result = await complete(workers_ai)
+	assert (result.value, result.provider) == ({"ok": True}, "fallback")
+	body = json.loads(fallback.calls.last.request.content)
+	assert body["stream"] is False and "enable_thinking" not in body
+	assert body["response_format"] == {"type": "json_schema", "json_schema": {"name": "Ok", "strict": True, "schema": SCHEMA}}
+	assert "switching to fallback" in caplog.text and "key-a" not in caplog.text and "key-b" not in caplog.text
+
+
+@respx.mock
+@pytest.mark.parametrize("reply", [httpx.Response(500, json={"error": "busy"}), whole(""), whole(None), httpx.Response(200, json={"choices": []})])
+async def test_a_failed_or_empty_one_piece_answer_is_unavailable(workers_ai, reply):
+	respx.post(PRIMARY_URL).mock(return_value=httpx.Response(503))
+	respx.post(FALLBACK_URL).mock(return_value=reply)
+	with pytest.raises(LLMError) as failed:
+		await complete(workers_ai)
+	assert (failed.value.code, failed.value.provider) == ("llm_unavailable", "fallback")
+
+
+@respx.mock
+async def test_plain_text_answers_still_stream_from_that_fallback(workers_ai):
+	respx.post(PRIMARY_URL).mock(return_value=httpx.Response(503))
+	fallback = respx.post(FALLBACK_URL).mock(return_value=sse("Hello from the fallback."))
+	pieces: list[str] = []
+	result = await workers_ai.stream_text([{"role": "user", "content": "hi"}], 50, pieces.append)
+	assert (result.value, result.provider) == ("Hello from the fallback.", "fallback") and len(pieces) > 1
+	assert json.loads(fallback.calls.last.request.content)["stream"] is True
+
+
+def test_the_first_token_wait_fits_real_asi_one_prompts():
+	from repocrew.llm import FIRST_TOKEN_TIMEOUT_SEC
+
+	# G-A measured up to 7.4 s to the first token on a real 21k-token snapshot prompt.
+	assert FIRST_TOKEN_TIMEOUT_SEC >= 7.4 * 1.25

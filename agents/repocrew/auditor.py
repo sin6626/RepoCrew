@@ -8,7 +8,7 @@ from repocrew.ask import AskDesk
 from repocrew.cache import Cache
 from repocrew.config import Settings, load_settings, use_certifi_ca_bundle
 from repocrew.duel import Side, compute_metrics, validate_verdict
-from repocrew.llm import LLM, Completion, LLMError, endpoints_from_env, strict_json_schema
+from repocrew.llm import Completion, LLM, LLMError, endpoints_from_env, item_bounds, strict_json_schema
 from repocrew.models import (
 	AskChunk,
 	AskRequest,
@@ -26,9 +26,9 @@ from repocrew.models import (
 from repocrew.runtime import specialist_agent, use_fresh_event_loop
 from repocrew.validate import localized_texts, repair_audit, with_texts
 
-AUDIT_SCHEMA = strict_json_schema(AuditReport, exclude={"Finding": {"nodeIds"}})
-AUDIT_MAX_TOKENS = 1500
-DUEL_SCHEMA = strict_json_schema(DuelVerdict)
+AUDIT_SCHEMA = item_bounds(strict_json_schema(AuditReport, exclude={"Finding": {"nodeIds"}}), findings=(3, 6))
+AUDIT_MAX_TOKENS = 3000
+DUEL_SCHEMA = item_bounds(strict_json_schema(DuelVerdict), evidenceA=(1, 3), evidenceB=(1, 3))
 DUEL_MAX_TOKENS = 700
 
 

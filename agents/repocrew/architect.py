@@ -7,7 +7,7 @@ from repocrew import prompts
 from repocrew.ask import AskDesk
 from repocrew.cache import Cache
 from repocrew.config import Settings, load_settings, use_certifi_ca_bundle
-from repocrew.llm import LLM, Completion, LLMError, endpoints_from_env, strict_json_schema, texts_schema
+from repocrew.llm import LLM, Completion, LLMError, endpoints_from_env, item_bounds, strict_json_schema, texts_schema
 from repocrew.models import (
 	ArchitectRequest,
 	AskChunk,
@@ -22,9 +22,10 @@ from repocrew.models import (
 from repocrew.runtime import specialist_agent, use_fresh_event_loop
 from repocrew.validate import InvalidOutput, checked_texts, localized_texts, repair_map, with_texts
 
-MAP_SCHEMA = strict_json_schema(ArchitectureMap)
-MAP_MAX_TOKENS = 2500
-LOCALIZE_MAX_TOKENS = 3000
+MAP_SCHEMA = item_bounds(strict_json_schema(ArchitectureMap), nodes=(3, 10), edges=(2, 24), tour=(5, 5))
+# G-A: ASI:One's strict mode pretty-prints JSON, so a real map ran to 10 to 13.5k characters and 2500 tokens cut it off.
+MAP_MAX_TOKENS = 8000
+LOCALIZE_MAX_TOKENS = 6000
 
 
 async def generate_map(llm: LLM, snapshot: RepoSnapshot, lang: Lang) -> Completion[ArchitectureMap]:

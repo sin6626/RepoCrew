@@ -58,14 +58,16 @@ from repocrew.runtime import NoRegistration, agent_addresses, call_specialist, l
 from repocrew.scout import github_token
 from repocrew.validate import InvalidOutput, backfill_node_ids, cited_paths, localize, localized_texts, repair_audit, repair_map
 
-STAGE_TIMEOUT_SEC: dict[StageName, float] = {"scout": 10.0, "architect": 12.0, "auditor": 10.0}
+# G-A, measured live: Scout 9.7 to 11 s on anonymous GitHub; Architect 11.7 to 16.6 s and Auditor 3.5 to 8.9 s on
+# asi1-mini. Architect and Auditor also leave room for the Workers AI fallback (map about 35 s, audit about 20 s).
+STAGE_TIMEOUT_SEC: dict[StageName, float] = {"scout": 25.0, "architect": 60.0, "auditor": 30.0}
 EVENT_RETENTION_SEC = 600.0
 # Every run keeps its events for EVENT_RETENTION_SEC. Past this many, no new run starts, whatever client key a request
 # carries (a client can rotate IPv6 addresses); cached results are still served.
 MAX_ACTIVE_RUNS = 2000
 AGENT_TITLES = {"scout": "Scout", "architect": "Architect", "auditor": "Auditor"}
 COLD_START_LLM_CALLS = 2
-DUEL_TIMEOUT_SEC = 10.0
+DUEL_TIMEOUT_SEC = 30.0
 # A side that needs a cold start waits for Scout, Architect and Auditor; this only stops a duel that would never end.
 DUEL_SIDE_TIMEOUT_SEC = 120.0
 DUEL_FOLLOW_SEC = 0.2

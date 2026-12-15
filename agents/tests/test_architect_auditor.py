@@ -9,7 +9,7 @@ from aiohttp import web
 
 from fake_llm import make_app
 from repocrew import prompts
-from repocrew.architect import generate_map, localize_map
+from repocrew.architect import MAP_MAX_TOKENS, generate_map, localize_map
 from repocrew.auditor import generate_audit, localize_audit
 from repocrew.llm import LLM, Endpoint, LLMError
 from repocrew.validate import localized_texts, repair_audit, repair_map, with_texts
@@ -45,7 +45,9 @@ async def test_generate_map_repairs_output_and_sorts_a_shuffled_tour(llm, flask_
 	assert (result.provider, result.model) == ("asi-one", "asi1-mini")
 	body = json.loads(route.calls.last.request.content)
 	assert body["response_format"]["json_schema"]["name"] == "ArchitectureMap"
-	assert body["max_tokens"] == 2500
+	assert body["max_tokens"] == MAP_MAX_TOKENS
+	nodes, edges, tour = (body["response_format"]["json_schema"]["schema"]["properties"][name] for name in ("nodes", "edges", "tour"))
+	assert (nodes["minItems"], nodes["maxItems"], edges["maxItems"], tour["minItems"], tour["maxItems"]) == (3, 10, 24, 5, 5)
 
 
 @respx.mock
@@ -146,3 +148,12 @@ async def test_end_to_end_through_the_fake_llm(fake_llm_url, flask_en, flask_sna
 	assert ja_map.value == flask_analysis("ja").map
 	assert with_texts(ja_audit.value, localized_texts(audit.value)) == audit.value
 	assert ja_audit.value != audit.value
+
+
+def test_llm_schemas_bound_every_list_the_validation_counts():
+	"""ASI:One's strict mode enforces minItems and maxItems (G-A), so a 12-node map can no longer reach validation."""
+	from repocrew.auditor import AUDIT_SCHEMA, DUEL_SCHEMA
+
+	findings = AUDIT_SCHEMA["properties"]["findings"]
+	assert (findings["minItems"], findings["maxItems"]) == (3, 6)
+	assert all((DUEL_SCHEMA["properties"][side]["minItems"], DUEL_SCHEMA["properties"][side]["maxItems"]) == (1, 3) for side in ("evidenceA", "evidenceB"))

@@ -24,7 +24,11 @@ _KEY_LIKE = re.compile(r"\b(?:sk|key|gsk|csk)[-_][A-Za-z0-9*._-]{4,}")
 
 Parsed = TypeVar("Parsed")
 
-FIRST_TOKEN_TIMEOUT_SEC = 3.0
+# G-A, measured on api.asi1.ai with asi1-mini: real snapshot prompts (about 21k tokens) took 1.8 to 7.4 s to the first
+# token, so the original 3 s switched every larger repository to the fallback.
+FIRST_TOKEN_TIMEOUT_SEC = 10.0
+# A fallback that answers structured calls in one piece gets this long for the whole answer.
+STRUCTURED_TIMEOUT_SEC = 60.0
 ASI_ONE_DEFAULT_BASE_URL = "https://api.asi1.ai/v1"
 ASI_ONE_DEFAULT_MODEL = "asi1-mini"
 
@@ -36,6 +40,9 @@ class Endpoint:
 	api_key: str
 	model: str
 	extra_body: dict | None = None
+	# Cloudflare Workers AI corrupts streamed json_schema output (G-A), so the fallback answers structured calls in one
+	# piece. Plain-text follow-up answers still stream from every endpoint.
+	stream_structured: bool = True
 
 
 @dataclass(frozen=True)
@@ -71,7 +78,7 @@ def endpoints_from_env() -> tuple[Endpoint, Endpoint | None]:
 		extra_body={"enable_thinking": False},
 	)
 	fallback_values = [os.environ.get(f"FALLBACK_{name}", "").strip() for name in ("BASE_URL", "API_KEY", "MODEL")]
-	fallback = Endpoint("fallback", *fallback_values) if all(fallback_values) else None
+	fallback = Endpoint("fallback", *fallback_values, stream_structured=False) if all(fallback_values) else None
 	return primary, fallback
 
 
@@ -175,6 +182,8 @@ class LLM:
 		options: dict = {"model": endpoint.model, "messages": messages, "stream": True, "max_tokens": max_tokens, "extra_body": endpoint.extra_body}
 		if schema is not None:
 			options["response_format"] = {"type": "json_schema", "json_schema": {"name": schema_name, "strict": True, "schema": schema}}
+			if not endpoint.stream_structured:
+				return await self._whole(client, options)
 		try:
 			stream = await asyncio.wait_for(client.chat.completions.create(**options), timeout=self.first_token_timeout)
 			chunks = stream.__aiter__()
@@ -200,6 +209,19 @@ class LLM:
 			if stream is not None:
 				with contextlib.suppress(httpx.HTTPError):
 					await stream.close()
+
+	async def _whole(self, client: AsyncOpenAI, options: dict) -> str:
+		"""One structured answer without streaming, for an endpoint that cannot stream JSON (`stream_structured=False`)."""
+		try:
+			# Per request: the client's 30 s read timeout is too short for a whole Workers AI map (about 35 s, G-A).
+			response = await client.chat.completions.create(**{**options, "stream": False}, timeout=STRUCTURED_TIMEOUT_SEC)
+		except (openai.APIError, httpx.HTTPError) as error:
+			raise _Unavailable(f"{type(error).__name__}: {str(error)[:200]}") from error
+		choices = getattr(response, "choices", None)
+		content = getattr(getattr(choices[0], "message", None), "content", None) if isinstance(choices, list) and choices else None
+		if not isinstance(content, str) or not content:
+			raise _Unavailable("empty answer")
+		return content
 
 
 def _content(chunk) -> list[str]:
@@ -236,6 +258,13 @@ def strict_json_schema(model: type[Contract], exclude: dict[str, set[str]] | Non
 	if definitions:
 		result["$defs"] = {name: strict_object(name, schema) for name, schema in definitions.items()}
 	return json.loads(json.dumps(result).replace('"#/definitions/', '"#/$defs/'))
+
+
+def item_bounds(schema: dict, **bounds: tuple[int, int]) -> dict:
+	"""Array lengths the model must keep. ASI:One's strict mode enforces them (G-A); validation still checks every count."""
+	for name, (low, high) in bounds.items():
+		schema["properties"][name] |= {"minItems": low, "maxItems": high}
+	return schema
 
 
 def texts_schema(keys: Iterable[str]) -> dict:
