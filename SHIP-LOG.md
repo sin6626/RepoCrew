@@ -1,6 +1,6 @@
 # Ship log
 
-RepoCrew maps any public GitHub repository with a crew of Fetch.ai agents. This log records where the code came from and what each version shipped, with the commit range of each version.
+RepoCrew maps any public GitHub repository with a crew of Fetch.ai agents. This log records where the code came from and what each Merry Shipmas ship contained, with its commit range. Ship v1 was built in three milestones; each later ship answers feedback from Merry Shipmas builders.
 
 - Web app: https://repocrew.sin6626.me
 - Chat on ASI:One: https://asi1.ai/ai/repocrew
@@ -17,7 +17,11 @@ Merry Shipmas rule M3 asks entrants to declare code they did not write during th
 - **Official snippet, no code copied**: production builds add the Merry Shipmas visitor analytics tag (`https://app.merryshipmas.com/u.js` with `data-project`) in `web/vite.config.ts`, only when `VITE_MS_PROJECT_SLUG` is set.
 - **Dependencies**: installed from package registries at pinned versions (`agents/requirements.txt`, `web/package.json` and `web/pnpm-lock.yaml`), not vendored into the repository.
 
-## v1: Initial architecture tour and the Fetch.ai crew
+## Ship v1 (2026-12-15)
+
+Commits `79b0cf2`..`67e2386`, 2026-12-13 to 2026-12-15.
+
+### Milestone 1: Architecture tour and the Fetch.ai crew
 
 Commits `79b0cf2`..`452a10e`, 2026-12-13 to 2026-12-14.
 
@@ -39,7 +43,7 @@ Commits `79b0cf2`..`452a10e`, 2026-12-13 to 2026-12-14.
 - **ASI:One Chat Protocol** on the Coordinator. When a new analysis passes a 13-second soft line, the Coordinator first sends a card with the Scout summary and a link to the map, then the full card when the run ends.
 - **Security fix** (Advisor review, B1): the Coordinator only accepts a commit it already knows. A visitor cannot point a preset's latest analysis at an old commit or a fork's commit.
 
-## v2: Point & Ask specialists, shareable links and badges, live drafting motion
+### Milestone 2: Point & Ask, shareable links and badges, live drafting motion
 
 Commits `b422f0f`..`27ad11b`, 2026-12-14.
 
@@ -54,7 +58,7 @@ Commits `b422f0f`..`27ad11b`, 2026-12-14.
   - They play only while the visitor watches a live run; replays never animate.
   - `prefers-reduced-motion` turns them off.
 
-## v3: Repo Duel and live ASI:One calibration
+### Milestone 3: Repo Duel and gate G-A on live ASI:One
 
 Commits `8a51cd2`..`fc15652`, 2026-12-14 to 2026-12-15.
 
@@ -83,22 +87,58 @@ Commits `8a51cd2`..`fc15652`, 2026-12-14 to 2026-12-15.
 - **Repository**: an English README and the MIT license. Commit messages are English Conventional Commits.
 - **Checks at `fc15652`**: `bash ops/check.sh` passes, with 379 Python tests and 167 TypeScript tests.
 
-## v4 and v5: feedback-driven iterations
 
-Each change in these versions answers feedback from Merry Shipmas builders. Record every item with its source and the commit that addresses it.
+## Ship v2 (2026-12-15): Single-file agent repositories and mobile Map/List view
 
-### v4: <title>
+Commits `3b34ed8`..`9f42aeb`, 2026-12-15. Each change below answers a real test by a Merry Shipmas builder.
+
+### Feedback 1: single-file agent repositories
+
+- **From**: @cahai4269, Merry Shipmas builder, 2026-12-15.
+- **Feedback**: they tried to map their single-file Fetch.ai hackathon agent, `tiamojito/pride-prejudice-agent` (a `README.md` and an `agent.py`). On the first try the backend was not running. On the second, Scout refused the repository as `repo_no_code`, because it required at least 3 source files.
+- **What changed**:
+  - The production crew is live: the 4 agents run behind a Cloudflare Named Tunnel.
+  - Scout accepts a repository with 1 source file (`3b34ed8`). A repository with no source file, only documentation, is still refused as `repo_no_code`.
+  - Repositories with 1 or 2 source files get their own V4 tier (`3b34ed8`): 1 to 10 modules, at least 1 connection when there are 2 or more modules, and the same 5-step tour. Architect splits such a file by responsibility into 2 to 5 modules that cite different real line ranges. V1 still drops any path Scout did not list.
+  - The PRD records the new tier and the narrower `repo_no_code` rule (`25eac8b`).
+  - The error card (`9f42aeb`):
+    - Retry and the other actions are 44px tall.
+    - A rate limit counts down on a disabled Retry that turns on at 0.
+    - A run without a drawing yet shows what each expert is doing, and a sent retry says that a new run is starting.
+- **Result on the public site**: `tiamojito/pride-prejudice-agent` was mapped in 19.6 seconds end to end.
+  - 4 modules, 5 connections, a 5-step tour and 5 findings.
+  - Architect and Auditor both ran on ASI:One (`asi1-mini`).
+  - Stage times: Scout 4.5 s, then Architect 8.4 s, with Auditor 7.0 s in parallel.
+
+### Feedback 2: reading the map on a phone
+
+- **From**: @apipkusmawan5, Merry Shipmas builder, 2026-12-15.
+- **Feedback**: on a phone the diagram text is small, and the + and − zoom controls cover the cards on the left. They asked for bigger touch targets and a list view.
+- **What changed** (`9f42aeb`, below 768px):
+  - `/tour` has a Map | List switch with two 44px segments. Map stays the first view.
+  - The list shows each module in drawing order with its role, layer, summary, file count, Auditor finding badges and its upstream and downstream connections.
+    - A tap opens the same node drawer as the map.
+    - The current tour step or the picked module is outlined and scrolled into view.
+    - The Revisions table stays above the list.
+  - The zoom controls on `/tour` and `/duel` are a row of 44×44px buttons at the bottom. Fitting the map leaves room for them: 0 overlaps measured at 320, 375 and 700px widths.
+  - Card titles are 20px.
+  - The new interface text is in all 4 languages: en, zh, ja and ko have 224 strings each.
+  - From 768px up nothing changed; the 1440px desktop layout is the same as before.
+
+### Checks at `9f42aeb`
+
+`bash ops/check.sh` passes, with 387 Python tests and 176 TypeScript tests.
+
+## Next ships (v3+)
+
+Each ship records the builder feedback it answers, with its source and the commits that address it.
+
+### Ship v3 (<date>): <title>
 
 Commits `<first>`..`<last>`, <date>.
 
-| Feedback (from, date) | What changed | Commit |
-| --- | --- | --- |
-| <builder feedback, quoted or summarized> | <the change> | `<sha>` |
+#### Feedback 1: <topic>
 
-### v5: <title>
-
-Commits `<first>`..`<last>`, <date>.
-
-| Feedback (from, date) | What changed | Commit |
-| --- | --- | --- |
-| <builder feedback, quoted or summarized> | <the change> | `<sha>` |
+- **From**: <builder>, <date>, <link to the feedback>.
+- **Feedback**: <quoted or summarized>.
+- **What changed**: <the change> (`<sha>`).
