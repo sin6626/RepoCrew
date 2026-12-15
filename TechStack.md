@@ -187,18 +187,22 @@ uAgents 的 `on_rest_get` 和 `on_rest_post` 满足不了 PRD 5.1 的桥接要�
 | 项 | 取值 | 依据 |
 | --- | --- | --- |
 | 端点 | `https://api.asi1.ai/v1`，用 `AsyncOpenAI(base_url=...)` | 官方文档：OpenAI 兼容 |
-| 默认模型 | `asi1-mini`，传 `extra_body={"enable_thinking": False}` | `asi1-mini` 时延最低，推理可关。`asi1` 和 `asi1-ultra` 推理常开，只能调深度 |
+| 默认模型 | `asi1-mini`，传 `extra_body={"enable_thinking": False}` | `asi1-mini` 时延最低，推理可关。`asi1` 和 `asi1-ultra` 推理常开，只能调深度。G-A 在 flask 上实测：两者输出都合法，`asi1` 首 token 5.2 到 5.6 秒，`asi1-mini` 4.0 到 5.9 秒，保留 `asi1-mini` |
 | 上下文 | 约 3 万 token 输入没有压力 | `asi1-mini` 窗口 262,144 token，建议输入预算 160,000 token。超长请求会被直接拒绝 |
-| structured output | `response_format={"type": "json_schema", "json_schema": {"name": ..., "strict": True, "schema": ...}}` | `strict` 模式要求每个对象设 `additionalProperties: false`，所有键都列进 `required`，可选字段用 `"null"` 类型。pydantic 导出的 schema 要经一个小函数转换 |
-| 流式 | `stream=True`；`asyncio.wait_for` 等第一个 chunk，3 秒没到就切 Fallback | PRD 5.5 |
+| structured output | `response_format={"type": "json_schema", "json_schema": {"name": ..., "strict": True, "schema": ...}}` | `strict` 模式要求每个对象设 `additionalProperties: false`，所有键都列进 `required`，可选字段用 `"null"` 类型。pydantic 导出的 schema 要经一个小函数转换。G-A 实测：能与 `stream=True` 同时用；会强制执行 `minItems`、`maxItems`，所以 LLM schema 用 `item_bounds` 给节点、连线、导览、发现和 duel 证据设上下限 |
+| 流式 | `stream=True`；`asyncio.wait_for` 等第一个 chunk，10 秒没到就切 Fallback | PRD 5.5；G-A 实测约 2.1 万 token 的真实 prompt 首 token 1.8 到 7.4 秒，原来的 3 秒会让每个中大型仓库都切走 |
 | 重试 | SDK 设 `max_retries=0` | SDK 默认重试 2 次，会吃光预算。重试和 Fallback 由我们自己控制 |
-| `max_tokens` | `Architect` 2500，`Auditor` 1500，按闸门 G1 的实测输出长度再调 | 节点 ≤ 10、发现 ≤ 6 |
+| `max_tokens` | `Architect` 8000，`localize` 6000，`Auditor` 3000，duel 结论 700，追问 900 | G-A 实测：`strict` 模式把 JSON 排成带缩进的多行文本（约 42% 空白），完整系统图 10k 到 13.5k 字符，原来的 2500 会在 7k 字符左右截断 |
 | `temperature` | 不传 | 文档建议没有理由就不改；每次请求也只能改 `temperature` 和 `top_p` |
 
 ### 3.7 Fallback
 
 - 只认 OpenAI 兼容端点，三个环境变量：`FALLBACK_BASE_URL`、`FALLBACK_API_KEY`、`FALLBACK_MODEL`。与 ASI:One 共用 `llm.py` 的同一段调用代码。
 - 候选：Cerebras `https://api.cerebras.ai/v1`、Groq `https://api.groq.com/openai/v1`。Workers AI 末选。
+- 当前配置（零成本）：Cloudflare Workers AI `@cf/meta/llama-3.3-70b-instruct-fp8-fast`。G-A 实测：
+	- 流式的 `json_schema` 输出会损坏，所以从环境变量读取的 Fallback 设 `stream_structured=False`：结构化调用整段返回，单次最长 60 秒，不发 `enable_thinking`。纯文本追问照常流式。
+	- 上下文只有 2.4 万 token：flask 的快照约 2.08 万 token，加上 `max_tokens` 就被 413 拒绝。Fallback 只兜得住中小仓库。
+	- 比 ASI:One 慢 2 到 3 倍：小仓库评审约 20 秒，系统图约 33 秒，duel 结论 8 到 10 秒。阶段超时已按此留出余量。
 - 模型 ID 不写死，从账户的实时模型目录里选。选型标准按顺序：支持 `json_schema` 的 `strict` 模式；约 3 万 token 的 prompt 下总耗时 p50 最低。
 - 风险：免费档的每分钟 token 上限可能低于单次 3 万 token。开账户后先看实际额度，不够就上付费档。
 - 预设仓库的预热结果必须由 ASI:One 生成（PRD 5.8）。
@@ -214,7 +218,10 @@ uAgents 的 `on_rest_get` 和 `on_rest_post` 满足不了 PRD 5.1 的桥接要�
 | uAgents `/submit` 无请求体上限（issue #977） | 桥接设 `client_max_size`；直连聊天时按闸门 G3 处理 `/submit` |
 | uAgents 监听地址写死 `0.0.0.0` | macOS 防火墙隐身模式，路由器不做端口转发 |
 | `asi1-mini` 默认 `presence_penalty` 1.5 且不能按请求修改，可能伤害重复键很多的 JSON | 闸门 G1 实测合格率，不行就换 `asi1` 并把推理深度调到最低 |
-| ASI:One 文档没写 structured output 能否与 `stream=True` 同时用 | 闸门 G1 实测；不能同时用时改非流式，首 token 规则改为「3 秒内没收到响应头就切换」 |
+| ASI:One 文档没写 structured output 能否与 `stream=True` 同时用 | G-A 实测可以同时用 |
+| ASI:One `strict` 模式把 JSON 排成多行缩进，token 消耗比内容多约四成 | `max_tokens` 按实测完整输出设（见 3.6），不再按内容估 |
+| Workers AI 的流式 `json_schema` 输出损坏 | Fallback 结构化调用不流式（见 3.7） |
+| `openai` 客户端 30 秒读超时也约束整段请求，Workers AI 的系统图要 33 秒 | 整段请求单独传 60 秒 `timeout` |
 | 生产环境没有 `GITHUB_TOKEN` | `Scout` 拒绝启动（PRD 8.1） |
 
 ### 3.9 环境变量

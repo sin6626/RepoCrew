@@ -19,6 +19,7 @@
 | --- | --- | --- |
 | v0.1 | 2026-12-13 | 初稿，commit `8781ea9` |
 | v1.0 | 2026-12-13 | 落地 Advisor (0) 的 B1 到 B11 和 3 条提醒，归档 Q1 到 Q10 的拍板结果，冻结 |
+| v1.0.1 | 2026-12-15 | 校准：按闸门 G-A 的真实 `asi1-mini` 实测回写 5.5 的时延、超时和首 token 规则（`.workflow/gates/ga-live-probe.md`） |
 
 ## 1. 产品概述
 
@@ -368,21 +369,21 @@ type StageEvent = {
 
 ### 5.5 时延预算与 SLA
 
-`Scout` 完成后，`Architect` 和 `Auditor` 并行。整轮 p50 = `Scout` 4 秒 + max(7 秒, 5 秒) = 11 秒。
+`Scout` 完成后，`Architect` 和 `Auditor` 并行。整轮 p50 = `Scout` 10 秒 + max(15 秒, 7 秒) ≈ 25 秒（G-A 实测，约 2.1 万 token 输入，匿名 GitHub）。
 
 | 环节 | 目标 p50 | 超时 | 超时后 |
 | --- | --- | --- | --- |
 | `ChatAcknowledgement` | ≤ 1 秒 | 无 | 无 |
 | 网页缓存命中出图 | ≤ 1 秒 | 无 | 无 |
-| `Scout` | ≤ 4 秒 | 10 秒 | run 失败，错误码 `agent_timeout` |
-| `Architect` | ≤ 7 秒 | 总计 12 秒 | run 失败，页面展示 `Scout` 摘要 |
-| `Auditor` | ≤ 5 秒 | 10 秒 | run 以 `partial` 结束 |
-| 网页冷启动整轮 | ≤ 15 秒 | 22 秒（`Scout` 10 秒加 `Architect` 12 秒） | 按各阶段规则降级 |
+| `Scout` | ≤ 10 秒（实测 9.7 到 11 秒） | 25 秒 | run 失败，错误码 `agent_timeout` |
+| `Architect` | ≤ 15 秒（实测 p50 14.5 秒，最长 17.2 秒） | 总计 60 秒，含 Fallback 余量 | run 失败，页面展示 `Scout` 摘要 |
+| `Auditor` | ≤ 7 秒（实测 p50 7.1 秒，最长 8.8 秒） | 30 秒 | run 以 `partial` 结束 |
+| 网页冷启动整轮 | ≤ 25 秒（首图随 `Architect` 一起出现） | 85 秒（`Scout` 25 秒加 `Architect` 60 秒） | 按各阶段规则降级 |
 | 聊天第一张卡片 | 软线 = 15 秒 − 实测投递往返 − 1 秒 | 15 秒目标，20 秒硬线 | 到软线时回已完成的部分，至少含 `Scout` 摘要和深链 |
 
 LLM 调用规则：
 
-- 一律流式调用。首 token 3 秒内没到，立即切 Fallback，用剩余预算重试。
+- 一律流式调用。首 token 10 秒内没到，立即切 Fallback，用剩余预算重试。Fallback 不能流式输出 JSON 时，结构化调用改为整段返回（G-A：Workers AI）。
 - JSON 解析失败，切 Fallback 重试 1 次。
 - ASI:One 调用开启 structured output（`response_format` 的 `json_schema`，`strict: true`）。
 - 推理档位设最低。
