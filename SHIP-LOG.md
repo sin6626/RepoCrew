@@ -129,11 +129,44 @@ Commits `3b34ed8`..`9f42aeb`, 2026-12-15. Each change below answers a real test 
 
 `bash ops/check.sh` passes, with 387 Python tests and 176 TypeScript tests.
 
-## Next ships (v3+)
+## Ship v3 (2026-12-15): Embedded demo CSP, ID-bound localization, multi-file modules, and desktop auto-fit
+
+Commits `127be81`..`0006298`, 2026-12-15. Each change below answers a real test by a Merry Shipmas builder.
+
+### Feedback 1: the embedded demo and shifted evidence
+
+- **From**: @zhiying, Merry Shipmas builder, testing Ship v2.
+- **Feedback**: the embedded demo refused to connect, so they opened the site in a new tab and ran the `pallets/flask` preset. Revision △3 "complex custom JSON tags" linked to `src/flask/testing.py:97-106` while the SansIO item linked to `json/tag.py`, so the evidence looked shifted, and the diagram rendered tiny in a large empty canvas. They asked to fix the evidence mapping and to fit the drawing larger.
+- **What changed**:
+  - Embedded preview (`127be81`): every page sent `X-Frame-Options: DENY`. It now sends `Content-Security-Policy: frame-ancestors 'self' https://app.merryshipmas.com`, so the embedded tester preview connects, and any other site is still refused. A vitest case pins the header set.
+  - Evidence mapping (`d1ae9a4`): translated texts were keyed by list position, and ASI:One's strict mode writes JSON keys in alphabetical order, so in zh, ja and ko each flask finding's text landed on another finding's evidence and severity.
+    - Texts now travel as `(id, text)` pairs keyed by the item's id: `nodes.<id>.label`, `findings.<id>.detail`, `tour.<index>.title`.
+    - An item whose id is missing or repeated, or whose translation lost a code span of its source, keeps its source text whole. Citations, severities and node ids are never touched by translation.
+    - Measured on ASI:One with the same flask review: 9 of 9 translations aligned, against 1 of 6 before.
+  - Desktop fit (`0006298`): from 768px, the first fit and Fit view clear the four corner panels (notes, revisions, title block, zoom controls). `pallets/flask` at 1440×900 draws at a scale of 0.931 to 0.959 instead of 0.489, with 0 overlaps. Below 768px nothing changed.
+
+### Feedback 2: one file per module, layer tags and unexplained risks
+
+- **From**: @shengtao, Merry Shipmas builder, testing Ship v1.
+- **Feedback**: in the `honojs/hono` tour every one of the 10 nodes said "1 file", and some layer tags looked off (HTTP client and JSX runtime as UI, DOM renderer as WORKER). Auditor's top item was a "high" cookie-signing risk in `src/utils/cookie.ts:38–77` with no explanation of the risk. They asked for one sentence of evidence per high-severity finding, and to click a node to see its files.
+- **What changed**:
+  - Architect and Auditor (`f1c4031`): the same alphabetical key order made Architect write a node's files before its id, and the edges before the nodes.
+    - Architect now sees reading-order names, `relations` for edges and `sources` for a node's files, mapped back to the contract names when its answer is parsed.
+    - Each module lists up to 6 files from Scout's paths. V1 still drops any path Scout did not list.
+    - Each layer has a definition: HTTP clients are api, core runtime and library logic is service, DOM and JSX renderers are ui, and worker is only for background jobs, queues, schedulers and timers.
+    - Auditor's `detail` must name the code pattern in the cited lines and the concrete failure it leads to, and high is kept for what the cited code itself shows.
+  - Revisions and cards (`0006298`): the Revisions panel shows each finding's `detail` between its title and its evidence. A hovered or focused module card shows a drawer icon next to its file count, and the drawer lists all the module's files.
+- **Result**, measured on ASI:One with the cached `honojs/hono` and `pallets/flask` snapshots: most modules list 2 to 4 files, and 0 edges point at a missing module, against 14 to 16 of 24 flask edges before.
+
+### Checks at `0006298`
+
+`bash ops/check.sh` passes, with 440 Python tests and 182 TypeScript tests.
+
+## Next ships (v4+)
 
 Each ship records the builder feedback it answers, with its source and the commits that address it.
 
-### Ship v3 (<date>): <title>
+### Ship v4 (<date>): <title>
 
 Commits `<first>`..`<last>`, <date>.
 
