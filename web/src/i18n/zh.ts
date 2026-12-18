@@ -264,10 +264,17 @@ export const zh = {
 		upstream: "上游",
 		downstream: "下游",
 		none: "无",
+		keyFiles: "关键文件",
 		files: "文件",
 		openOnGitHub: "在 GitHub 打开",
+		openFileOnGitHub: "在 GitHub 打开 {path}",
 		notRead: "未读取该文件源码。",
 		findings: "Auditor 的意见",
+	},
+	quickPeek: {
+		label: "快速预览 · {name}",
+		inspectAndAsk: "详图与追问",
+		close: "关闭快速预览",
 	},
 	view: {
 		label: "图纸视图",
@@ -279,6 +286,8 @@ export const zh = {
 		countOne: "1 个模块",
 		layer: "第 {n} 层",
 		links: "上游 {up} · 下游 {down}",
+		moreFiles: "+{n}",
+		moreFilesLabel: "查看 {name} 的其余 {n} 个文件",
 	},
 	status: {
 		scouting: "Scout 正在读取 GitHub 上的仓库。",

@@ -14,5 +14,6 @@ export function usePrefersReducedMotion(): boolean {
 			return () => query.removeEventListener("change", listener);
 		},
 		() => matchMedia(REDUCE).matches,
+		() => false,
 	);
 }

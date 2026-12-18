@@ -263,10 +263,17 @@ export const en = {
 		upstream: "Upstream",
 		downstream: "Downstream",
 		none: "None",
+		keyFiles: "Key files",
 		files: "Files",
 		openOnGitHub: "Open on GitHub",
+		openFileOnGitHub: "Open {path} on GitHub",
 		notRead: "The source of this file was not read.",
 		findings: "Auditor's notes",
+	},
+	quickPeek: {
+		label: "Quick peek · {name}",
+		inspectAndAsk: "Inspect & Ask",
+		close: "Close quick peek",
 	},
 	view: {
 		label: "Drawing view",
@@ -278,6 +285,8 @@ export const en = {
 		countOne: "1 module",
 		layer: "Layer {n}",
 		links: "Upstream {up} · Downstream {down}",
+		moreFiles: "+{n}",
+		moreFilesLabel: "Show {n} more files in {name}",
 	},
 	status: {
 		scouting: "Scout is reading the repository on GitHub.",

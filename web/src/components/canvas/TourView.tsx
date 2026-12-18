@@ -19,12 +19,14 @@ import { Revisions } from "../revisions/Revisions";
 import { TitleBlock } from "../titleblock/TitleBlock";
 import { DetailCallout } from "../tour/DetailCallout";
 import { TourPanel } from "../tour/TourPanel";
-import { useCompact, useNarrow } from "../ui/use-compact";
+import { useCompact, useNarrow, useWide } from "../ui/use-compact";
 import { usePrefersReducedMotion } from "../ui/use-reduced-motion";
 import { DrawingCanvas, MIN_ZOOM, ZOOM_STRIP } from "./DrawingCanvas";
 import { DrawingHeader } from "./DrawingHeader";
 import { clearPadding, type CornerPanel } from "./fit";
+import { QuickPeek } from "./QuickPeek";
 import { CLOUD_REACH } from "./RepoNode";
+import { drawerNodeId, EMPTY_SELECTION, openDrawer, peekNodeId, selectedNodeId, selectFromMap, type NodeSelection } from "./selection";
 
 const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
@@ -74,13 +76,14 @@ function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: 
 	const theme = useTheme();
 	const compact = useCompact();
 	const narrow = useNarrow();
+	const wide = useWide();
 	const still = usePrefersReducedMotion();
 	const flow = useReactFlow();
 	const { state: tour, controller } = useTour();
 	const graph = useMemo(() => (run.map ? buildGraph({ map: run.map, audit: run.audit, excerpts: run.analysis?.excerpts }) : null), [run.map, run.audit, run.analysis]);
 	const revisions = useMemo(() => (run.audit ? numberFindings(run.audit) : []), [run.audit]);
 	const marks = useMemo(() => (run.map && run.audit ? revisionMarks(revisions) : null), [run.map, run.audit, revisions]);
-	const [picked, setPicked] = useState<string | null>(null);
+	const [selection, setSelection] = useState<NodeSelection>(EMPTY_SELECTION);
 	// The repository question drawer. It and the node drawer share one place on screen, so one closes the other.
 	const [asking, setAsking] = useState(false);
 	const analysis = run.analysis;
@@ -93,20 +96,28 @@ function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: 
 	// Below 768px the drawing is a map or a list (builder feedback: phones read the list). The map comes first.
 	const [view, setView] = useState<DrawingView>("map");
 	const listing = narrow && view === "list" && graph !== null;
-	const selected = (picked && graph?.nodes.find((node) => node.id === picked)) || null;
+	const activeId = selectedNodeId(selection);
+	const activeNode = (activeId && graph?.nodes.find((node) => node.id === activeId)) || null;
+	const peekId = peekNodeId(selection, { tourActive: tour.active, listing });
+	const peekNode = (peekId && graph?.nodes.find((node) => node.id === peekId)) || null;
+	const openDrawerId = drawerNodeId(selection);
+	const drawerNode = (openDrawerId && graph?.nodes.find((node) => node.id === openDrawerId)) || null;
+	const activeFile = selection.mode === "drawer" ? selection.activeFile : null;
+	const fileFocusSeq = selection.mode === "drawer" ? selection.fileSeq : 0;
 	// A rerun drops the analysis, and with it the conversation: the drawer closes and stays closed when it is back.
 	const askOpen = asking && analysis !== null;
 	useEffect(() => {
 		if (!analysis) setAsking(false);
 	}, [analysis]);
-	const drawerOpen = selected !== null || askOpen;
+	const drawerOpen = drawerNode !== null || askOpen;
+	const peekOpen = peekNode !== null;
 	const step = currentStep(run.map, tour);
-	// The drawer's neighborhood wins over the tour step: a node clicked mid-tour shows its own up- and downstream.
+	// The active node's neighborhood wins over the tour step: a clicked module highlights its own up- and downstream.
 	const focus = useMemo(() => {
-		if (graph && selected) return graph.neighborhood(selected.id);
+		if (graph && activeNode) return graph.neighborhood(activeNode.id);
 		if (step) return { nodeIds: new Set(step.focusNodeIds), edgeIds: new Set(step.focusEdgeIds) };
 		return null;
-	}, [graph, selected, step]);
+	}, [graph, activeNode, step]);
 	// A new structure (another commit) gets a fresh first fit; a language switch keeps ids and positions, so the view stays.
 	const structure = graph?.nodes.map((node) => node.id).join() ?? "";
 
@@ -119,6 +130,7 @@ function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: 
 	const side = useRef<HTMLDivElement>(null);
 	const titleBox = useRef<HTMLDivElement>(null);
 	const panelBox = useRef<HTMLDivElement>(null);
+	const peekBox = useRef<HTMLDivElement>(null);
 	const measureOverlay = useCallback(() => {
 		const box = canvas.current?.getBoundingClientRect();
 		const top = box?.top ?? 0;
@@ -139,6 +151,7 @@ function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: 
 			left: bottomOf(column.current),
 			right: bottomOf(side.current),
 			bottom: Math.max(rise(titleBox.current), rise(panelBox.current)),
+			peekBottom: rise(peekBox.current),
 			width: box?.width ?? 0,
 			height: box?.height ?? 0,
 			// The notices, the revision table, the title block and the zoom controls, for the fit from 768px.
@@ -150,7 +163,7 @@ function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: 
 			],
 		};
 	}, []);
-	const [overlay, setOverlay] = useState<ReturnType<typeof measureOverlay>>({ left: 0, right: 0, bottom: 0, width: 0, height: 0, corners: [] });
+	const [overlay, setOverlay] = useState<ReturnType<typeof measureOverlay>>({ left: 0, right: 0, bottom: 0, peekBottom: 0, width: 0, height: 0, corners: [] });
 	useLayoutEffect(() => {
 		const next = measureOverlay();
 		setOverlay((previous) => (JSON.stringify(previous) === JSON.stringify(next) ? previous : next));
@@ -212,10 +225,10 @@ function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: 
 
 	const reveal = useRef<string | null>(null);
 	/**
-	 * Opens a node's drawer, from the drawing, a chip in the drawer or a revision. Mid-tour it pauses autoplay and stops
-	 * the camera where it is (Rauno: interrupt at once). Below 640px the expanded panels fold to make room for the sheet.
+	 * Handles a map node click (or pane click / Esc with `null`). When the Detail drawer is closed and the tour is not
+	 * running, this opens the in-map Key Files Quick Peek instead of covering the canvas.
 	 */
-	const select = useCallback(
+	const selectOnMap = useCallback(
 		(nodeId: string | null) => {
 			if (nodeId && tour.active) {
 				controller.nodeClick();
@@ -227,25 +240,51 @@ function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: 
 			}
 			if (nodeId) setAsking(false);
 			reveal.current = nodeId;
-			setPicked(nodeId);
+			setSelection((previous) => selectFromMap(previous, nodeId, { tourActive: tour.active }));
 		},
 		[tour.active, controller, flow, compact],
 	);
 
-	// 6.6: once the drawer and the folded panels are laid out, a picked node that is not wholly in sight slides in,
-	// keeping the zoom: beside the 440px drawer or above the bottom sheet, below the overlays at the top.
+	/**
+	 * Opens the full Detail drawer for a node (from Quick Peek, List view, Revisions, Ask or upstream/downstream chips),
+	 * optionally focusing and scrolling to a specific key file.
+	 */
+	const inspectNode = useCallback(
+		(nodeId: string, filePath: string | null = null) => {
+			if (tour.active) {
+				controller.nodeClick();
+				void flow.setViewport(flow.getViewport());
+			}
+			if (compact) {
+				setRevisionsOpen(false);
+				setTitleOpen(false);
+			}
+			setAsking(false);
+			reveal.current = nodeId;
+			setSelection((previous) => openDrawer(previous, nodeId, filePath));
+		},
+		[tour.active, controller, flow, compact],
+	);
+
+	const clearSelection = useCallback(() => {
+		setSelection(EMPTY_SELECTION);
+	}, []);
+
+	// 6.6: once Quick Peek or the drawer and folded panels are laid out, a picked node that is not wholly in sight slides
+	// in, keeping the zoom: above Quick Peek, beside the 440px drawer or above the bottom sheet, below the top overlays.
 	useLayoutEffect(() => {
 		const nodeId = reveal.current;
 		reveal.current = null;
 		const node = nodeId && graph?.nodes.find((candidate) => candidate.id === nodeId);
 		if (!node || !canvas.current) return;
 		const { clientWidth: width, clientHeight: height } = canvas.current;
-		// The left column (notes, and the revision table below 640px) is what stays in view; on wide screens the drawer
-		// covers the revision table and the title block.
-		const below = measureOverlay().left;
-		const room = compact
-			? { left: 16, right: width - 16, top: below + 8, bottom: height - innerHeight * SHEET_HEIGHT - 8 }
-			: { left: 24, right: width - DRAWER_WIDTH - 24, top: below + 16, bottom: height - (tour.active ? TOUR_PANEL + 32 : 24) };
+		const measured = measureOverlay();
+		const below = measured.left;
+		const room = drawerNode
+			? compact
+				? { left: 16, right: width - 16, top: below + 8, bottom: height - innerHeight * SHEET_HEIGHT - 8 }
+				: { left: 24, right: width - DRAWER_WIDTH - 24, top: below + 16, bottom: height - (tour.active ? TOUR_PANEL + 32 : 24) }
+			: { left: 16, right: width - 16, top: below + 12, bottom: height - (measured.peekBottom ? measured.peekBottom + 16 : 24) };
 		const { x, y, zoom } = flow.getViewport();
 		const dx = nudge(node.position.x * zoom + x, (node.position.x + NODE_WIDTH) * zoom + x, room.left, room.right);
 		const dy = nudge(node.position.y * zoom + y, (node.position.y + NODE_HEIGHT) * zoom + y, room.top, room.bottom);
@@ -253,7 +292,7 @@ function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: 
 	});
 
 	const startTour = useCallback(() => {
-		setPicked(null);
+		setSelection(EMPTY_SELECTION);
 		setAsking(false);
 		if (compact) {
 			setRevisionsOpen(false);
@@ -266,7 +305,7 @@ function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: 
 	const toggleAsk = () => {
 		if (askOpen) return setAsking(false);
 		if (tour.active) controller.pause();
-		setPicked(null);
+		setSelection(EMPTY_SELECTION);
 		if (compact) {
 			setRevisionsOpen(false);
 			setTitleOpen(false);
@@ -276,9 +315,10 @@ function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: 
 
 	const repoMeta = run.analysis?.repo ?? run.scout?.repo ?? null;
 	// Below 640px the revision table and the title block take turns: opening one folds the other. What sits under the
-	// bottom sheet (zoom controls, title row) steps aside while it is open; the zoom controls also give way to the
-	// expanded title block, which covers them.
+	// bottom sheet (zoom controls, title row) steps aside while it is open; on viewports below 1024px they also step
+	// aside for the in-map Quick Peek bar so it never collides with the title block or zoom strip.
 	const sheetOpen = compact && drawerOpen;
+	const hideBottomChrome = sheetOpen || (peekOpen && !wide);
 	const openRevisions = (open: boolean) => {
 		setRevisionsOpen(open);
 		if (open && compact) setTitleOpen(false);
@@ -287,7 +327,7 @@ function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: 
 		setTitleOpen(open);
 		if (open && compact) setRevisionsOpen(false);
 	};
-	const revisionTable = <Revisions run={run} revisions={revisions} repo={repoMeta} lang={lang} open={revisionsOpen} onOpenChange={openRevisions} onOpenNode={graph ? select : null} />;
+	const revisionTable = <Revisions run={run} revisions={revisions} repo={repoMeta} lang={lang} open={revisionsOpen} onOpenChange={openRevisions} onOpenNode={graph ? (nodeId) => inspectNode(nodeId) : null} />;
 	// What floats over the top of the map; in the list it heads the list instead, so nothing covers a card.
 	const notices = (
 		<>
@@ -316,11 +356,11 @@ function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: 
 								lang={lang}
 								theme={theme}
 								focus={focus}
-								selectedId={selected?.id ?? null}
-								onSelect={select}
+								selectedId={activeNode?.id ?? null}
+								onSelect={selectOnMap}
 								fitViewOptions={fitViewOptions}
 								marks={marks}
-								controlsHidden={tour.active || sheetOpen || (compact && titleOpen)}
+								controlsHidden={tour.active || hideBottomChrome || (compact && titleOpen)}
 								// P7: the inking, the ink dots and the clouds only for a run this page follows, never with reduced motion.
 								live={run.isLive && !still}
 								controlsClassName="max-sm:!mb-[72px]"
@@ -341,13 +381,15 @@ function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: 
 						graph={graph}
 						marks={marks}
 						focus={focus}
-						selectedId={selected?.id ?? null}
+						selectedId={activeNode?.id ?? null}
 						repo={`${owner}/${repo}`}
+						pinnedRepo={repoMeta}
 						lang={lang}
 						header={notices}
 						// Above the title block and the tour panel, or above the bottom sheet while it is open.
 						bottom={sheetOpen ? Math.ceil(innerHeight * SHEET_HEIGHT) : overlay.bottom + 4}
-						onSelect={select}
+						onSelect={(nodeId) => inspectNode(nodeId)}
+						onSelectFile={(nodeId, filePath) => inspectNode(nodeId, filePath)}
 					/>
 				) : (
 					<>
@@ -363,9 +405,26 @@ function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: 
 						)}
 					</>
 				)}
-				{!sheetOpen && (
+				{!hideBottomChrome && (
 					<div ref={titleBox} data-overlay className="pointer-events-none absolute right-4 bottom-4 max-sm:bottom-5 max-sm:left-4">
 						<TitleBlock run={run} owner={owner} repo={repo} lang={lang} open={titleOpen} onOpenChange={openTitle} />
+					</div>
+				)}
+				{peekNode && graph && (
+					<div
+						ref={peekBox}
+						data-overlay
+						className="pointer-events-none absolute inset-x-4 bottom-4 z-20 flex justify-center max-sm:inset-x-3 max-sm:bottom-3 lg:right-[412px] lg:left-[64px]"
+					>
+						<QuickPeek
+							node={peekNode.data.node}
+							layer={graph.layerOf(peekNode.id)}
+							repo={repoMeta}
+							lang={lang}
+							onInspectFile={(filePath) => inspectNode(peekNode.id, filePath)}
+							onInspectModule={() => inspectNode(peekNode.id)}
+							onClose={clearSelection}
+						/>
 					</div>
 				)}
 				{tour.active && !sheetOpen && (
@@ -376,7 +435,7 @@ function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: 
 			</div>
 			{graph && (
 				<NodeDrawer
-					node={selected?.data.node ?? null}
+					node={drawerNode?.data.node ?? null}
 					graph={graph}
 					analysis={analysis}
 					revisions={revisions}
@@ -384,11 +443,13 @@ function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: 
 					lang={lang}
 					compact={compact}
 					returnFocus={!tour.active}
-					onSelect={select}
-					onClose={() => setPicked(null)}
+					activeFile={activeFile}
+					fileFocusSeq={fileFocusSeq}
+					onSelect={(nodeId) => inspectNode(nodeId)}
+					onClose={clearSelection}
 				/>
 			)}
-			{graph && analysis && <AskDrawer open={askOpen} returnFocus={!tour.active} ask={ask} analysis={analysis} graph={graph} lang={lang} compact={compact} onSelect={select} onClose={() => setAsking(false)} />}
+			{graph && analysis && <AskDrawer open={askOpen} returnFocus={!tour.active} ask={ask} analysis={analysis} graph={graph} lang={lang} compact={compact} onSelect={(nodeId) => inspectNode(nodeId)} onClose={() => setAsking(false)} />}
 		</main>
 	);
 }

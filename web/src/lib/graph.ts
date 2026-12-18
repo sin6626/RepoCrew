@@ -35,6 +35,8 @@ export interface Neighborhood {
 export interface RepoGraph {
 	nodes: RepoFlowNode[];
 	edges: RepoFlowEdge[];
+	/** 1-based left-to-right column index from the layout, matching the List view's layer numbers. */
+	layerOf: (nodeId: string) => number;
 	/** The node, the nodes one edge upstream and downstream, and the edges between them (V1-04 highlight). */
 	neighborhood: (nodeId: string) => Neighborhood;
 	excerptFor: (path: string) => Excerpt | null;
@@ -81,6 +83,8 @@ export function buildGraph({ map, audit = null, excerpts = [] }: GraphInput): Re
 	const badges = badgeCounts(map, audit);
 	const ids = new Set(map.nodes.map((node) => node.id));
 	const edges = map.edges.filter((edge) => ids.has(edge.from) && ids.has(edge.to));
+	const columns = [...new Set([...positions.values()].map((position) => position.x))].sort((a, b) => a - b);
+	const layers = new Map(map.nodes.map((node) => [node.id, columns.indexOf(positions.get(node.id)!.x) + 1]));
 
 	return {
 		nodes: map.nodes.map((node) => ({
@@ -92,6 +96,9 @@ export function buildGraph({ map, audit = null, excerpts = [] }: GraphInput): Re
 			data: { node, badges: badges?.get(node.id) ?? null },
 		})),
 		edges: edges.map((edge) => ({ id: edge.id, type: "repo", source: edge.from, target: edge.to, label: edge.label, data: { edge } })),
+		layerOf(nodeId) {
+			return layers.get(nodeId) ?? 1;
+		},
 		neighborhood(nodeId) {
 			const touching = edges.filter((edge) => edge.from === nodeId || edge.to === nodeId);
 			const upstream = touching.filter((edge) => edge.to === nodeId).map((edge) => edge.from);

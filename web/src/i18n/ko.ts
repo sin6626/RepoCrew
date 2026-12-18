@@ -264,10 +264,17 @@ export const ko = {
 		upstream: "상류",
 		downstream: "하류",
 		none: "없음",
+		keyFiles: "핵심 파일",
 		files: "파일",
 		openOnGitHub: "GitHub에서 열기",
+		openFileOnGitHub: "GitHub에서 {path} 열기",
 		notRead: "이 파일의 소스는 읽지 않았습니다.",
 		findings: "Auditor의 의견",
+	},
+	quickPeek: {
+		label: "빠른 미리보기 · {name}",
+		inspectAndAsk: "상세 및 질문",
+		close: "빠른 미리보기 닫기",
 	},
 	view: {
 		label: "도면 보기",
@@ -279,6 +286,8 @@ export const ko = {
 		countOne: "모듈 1개",
 		layer: "레이어 {n}",
 		links: "상류 {up} · 하류 {down}",
+		moreFiles: "+{n}",
+		moreFilesLabel: "{name}의 나머지 파일 {n}개 보기",
 	},
 	status: {
 		scouting: "Scout가 GitHub에서 저장소를 읽고 있습니다.",

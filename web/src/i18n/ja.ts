@@ -264,10 +264,17 @@ export const ja = {
 		upstream: "上流",
 		downstream: "下流",
 		none: "なし",
+		keyFiles: "主要ファイル",
 		files: "ファイル",
 		openOnGitHub: "GitHub で開く",
+		openFileOnGitHub: "{path} を GitHub で開く",
 		notRead: "このファイルのソースは読んでいません。",
 		findings: "Auditor の指摘",
+	},
+	quickPeek: {
+		label: "クイックプレビュー · {name}",
+		inspectAndAsk: "詳細と質問",
+		close: "クイックプレビューを閉じる",
 	},
 	view: {
 		label: "図面の表示",
@@ -279,6 +286,8 @@ export const ja = {
 		countOne: "1 モジュール",
 		layer: "第 {n} 層",
 		links: "上流 {up} · 下流 {down}",
+		moreFiles: "+{n}",
+		moreFilesLabel: "{name} の残り {n} ファイルを表示",
 	},
 	status: {
 		scouting: "Scout が GitHub のリポジトリを読んでいます。",
