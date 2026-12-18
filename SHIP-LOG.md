@@ -162,16 +162,24 @@ Commits `127be81`..`0006298`, 2026-12-15. Each change below answers a real test 
 
 `bash ops/check.sh` passes, with 440 Python tests and 182 TypeScript tests.
 
-## Next ships (v4+)
+## Ship v4 (2026-12-18): In-map Key Files Quick Peek and drawer/list file visibility
+
+Commit `a47a737`, 2026-12-18. Answers a real test by a Merry Shipmas builder.
+
+### Feedback 1: inspecting a module's key files without leaving the map
+
+- **From**: @duc-34, Merry Shipmas builder, testing Ship v3 (`b00409db-c145-4f73-9e9c-4c7c9a758a61`).
+- **Feedback**: the `pallets/flask` preset map loaded immediately with 8 layered modules, connections, a guided path and the Map/List toggle, but clicking a module opened the full Detail drawer over the canvas—especially in narrow/iframe viewports—while the `Files` section sat at the bottom of the drawer. They suggested showing a module's key files one level deeper without leaving the map.
+- **What changed** (`a47a737`):
+  - **In-map Key Files Quick Peek**: clicking a module node while the Detail drawer is closed now highlights the module and its neighborhood and anchors a compact Quick Peek card at the bottom of the canvas (module kind, layer badge, summary, all key file paths as interactive chips with pinned-commit GitHub external links, `Inspect & Ask`, and `Esc` / close / pane-click dismissal). On desktop (`>=1024px`) it sits between the zoom controls and title block with 0 overlaps; on narrow/iframe viewports (`<1024px`, verified at 720px and 390px) bottom chrome steps aside cleanly so the map remains visible. Clicking another node while the drawer is open updates the drawer directly, and Guided Tour suppresses Quick Peek so the tour bar never collides.
+  - **Top Key Files strip in the Detail drawer**: added a compact `Key files` chip strip right below the module summary (before Upstream, Downstream and Auditor's notes). Clicking a file chip from Quick Peek, List view or the top strip opens/focuses that exact file and scrolls smoothly to its source preview in `Files`.
+  - **Inline key file chips in List view**: narrow-viewport List cards now render up to 3 inline key file chips (plus a `+N` overflow button) with direct source inspection and pinned-commit GitHub links.
+  - **Four-language parity**: all new UI strings added across `en`, `zh`, `ja` and `ko` (231 keys × 4 languages, 0 hardcoded hex colors).
+
+### Checks at `a47a737`
+
+`bash ops/check.sh` passes, with 440 Python tests and 193 TypeScript tests (27 Vitest files).
+
+## Next ships (v5+)
 
 Each ship records the builder feedback it answers, with its source and the commits that address it.
-
-### Ship v4 (<date>): <title>
-
-Commits `<first>`..`<last>`, <date>.
-
-#### Feedback 1: <topic>
-
-- **From**: <builder>, <date>, <link to the feedback>.
-- **Feedback**: <quoted or summarized>.
-- **What changed**: <the change> (`<sha>`).
