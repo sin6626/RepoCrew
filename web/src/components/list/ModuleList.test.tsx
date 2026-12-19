@@ -112,4 +112,8 @@ test("ViewSwitch renders accessible >=44px Map | List buttons with clear active 
 	const mapActive = renderToStaticMarkup(<ViewSwitch view="map" onChange={() => {}} modules={10} lang="en" />);
 	expect(mapActive).toContain('aria-pressed="true" data-view-option="map"');
 	expect(mapActive).toContain('aria-pressed="false" data-view-option="list"');
+
+	const loadingState = renderToStaticMarkup(<ViewSwitch view="map" onChange={() => {}} modules={null} lang="en" />);
+	expect(loadingState).toContain('aria-pressed="true" data-view-option="map"');
+	expect(loadingState).toContain('aria-pressed="false" data-view-option="list" disabled=""');
 });

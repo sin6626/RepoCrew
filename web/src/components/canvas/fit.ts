@@ -54,3 +54,27 @@ export function clearPadding(
 	const scale = Math.max(most, 0);
 	return { top: best.top + Math.ceil(ink.top * scale), right: best.right + Math.ceil(ink.right * scale), bottom: best.bottom + Math.ceil(ink.bottom * scale), left: best.left + Math.ceil(ink.left * scale) };
 }
+
+export interface HiddenFitState {
+	/** Structure id of the mounted drawing; changes when another commit alters the node set. */
+	structure: string;
+	/** True when this structure first mounted hidden behind the List view and still needs one initial fit. */
+	pending: boolean;
+}
+
+export const INITIAL_HIDDEN_FIT: HiddenFitState = { structure: "", pending: false };
+
+/**
+ * Records whether a drawing mounted behind the mobile List view still owes one initial fit when first revealed.
+ * Later List <-> Map switches for the same structure keep `pending` false so the user's pan and zoom are preserved.
+ */
+export function syncHiddenFit(state: HiddenFitState, structure: string, listing: boolean): HiddenFitState {
+	if (!structure) return INITIAL_HIDDEN_FIT;
+	if (state.structure !== structure) return { structure, pending: listing };
+	return state;
+}
+
+/** Clears the pending initial fit only after the visible fit has actually run. */
+export function completeHiddenFit(state: HiddenFitState): HiddenFitState {
+	return state.pending ? { ...state, pending: false } : state;
+}

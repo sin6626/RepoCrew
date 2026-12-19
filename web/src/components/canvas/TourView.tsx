@@ -23,7 +23,7 @@ import { useCompact, useNarrow, useWide } from "../ui/use-compact";
 import { usePrefersReducedMotion } from "../ui/use-reduced-motion";
 import { DrawingCanvas, MIN_ZOOM, ZOOM_STRIP } from "./DrawingCanvas";
 import { DrawingHeader } from "./DrawingHeader";
-import { clearPadding, type CornerPanel } from "./fit";
+import { clearPadding, completeHiddenFit, INITIAL_HIDDEN_FIT, syncHiddenFit, type CornerPanel, type HiddenFitState } from "./fit";
 import { QuickPeek } from "./QuickPeek";
 import { CLOUD_REACH } from "./RepoNode";
 import { drawerNodeId, EMPTY_SELECTION, openDrawer, peekNodeId, selectedNodeId, selectFromMap, type NodeSelection } from "./selection";
@@ -94,7 +94,8 @@ function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: 
 	// the tour or the drawer happens in the same render that opens those, and the camera measures the folded layout.
 	const [revisionsOpen, setRevisionsOpen] = useState(!compact);
 	const [titleOpen, setTitleOpen] = useState(false);
-	// Below 768px the drawing opens in List view by default; once the user toggles Map | List, that choice sticks for the session.
+	// Below 768px the drawing opens in List view by default; once toggled, the choice stays for this repository
+	// (including language switches) and resets on another repository.
 	const [preferredView, setPreferredView] = useState<DrawingView | null>(null);
 	const view = resolveDrawingView(narrow, preferredView);
 	const listing = narrow && view === "list" && graph !== null;
@@ -225,19 +226,19 @@ function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: 
 		if (tour.active && !TOUR_READY.includes(run.phase)) exitTour();
 	}, [tour.active, run.phase, exitTour]);
 
-	// When switching from List to Map on small screens, re-fit once the map overlays are mounted so the graph frames
-	// cleanly right away with no blank viewport or overlap.
-	const wasListing = useRef(listing);
+	// When a drawing first mounts behind the mobile List view, run one initial fit the first time Map is revealed
+	// (once the map overlays are mounted and measured). Subsequent List <-> Map switches preserve the user's camera.
+	const hiddenFit = useRef<HiddenFitState>(INITIAL_HIDDEN_FIT);
 	useEffect(() => {
-		const switchedToMap = wasListing.current && !listing;
-		wasListing.current = listing;
-		if (!switchedToMap || !graph || !canvas.current) return;
+		hiddenFit.current = syncHiddenFit(hiddenFit.current, structure, listing);
+		if (listing || !hiddenFit.current.pending || !graph || !canvas.current) return;
 		const frame = requestAnimationFrame(() => {
 			if (!canvas.current) return;
 			if (tour.active && step) {
 				const { clientWidth: width, clientHeight: height } = canvas.current;
-				const target = getViewportForBounds(flow.getNodesBounds(step.focusNodeIds), width, height, narrow ? NARROW_MIN_ZOOM : MIN_ZOOM, 1.25, tourPadding.current());
+				const target = getViewportForBounds(flow.getNodesBounds(step.focusNodeIds), width, height, MIN_ZOOM, 1.25, tourPadding.current());
 				void flow.setViewport(target, { duration: 0 });
+				hiddenFit.current = completeHiddenFit(hiddenFit.current);
 				return;
 			}
 			const measured = measureOverlay();
@@ -254,9 +255,10 @@ function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: 
 				...(narrow ? {} : { maxZoom: FIT_MAX_ZOOM }),
 				duration: 0,
 			});
+			hiddenFit.current = completeHiddenFit(hiddenFit.current);
 		});
 		return () => cancelAnimationFrame(frame);
-	}, [listing, graph, drawing, marks, tour.active, step, flow, narrow, compact, measureOverlay, paddingFor]);
+	}, [structure, listing, graph, drawing, marks, tour.active, step, flow, narrow, compact, measureOverlay, paddingFor]);
 
 	const reveal = useRef<string | null>(null);
 	/**
@@ -377,7 +379,7 @@ function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: 
 	return (
 		<main className="flex h-[calc(100dvh-48px)] flex-col">
 			<DrawingHeader run={run} owner={owner} repo={repo} lang={lang} tourReady={Boolean(graph) && TOUR_READY.includes(run.phase)} touring={tour.active} onStartTour={startTour} asking={askOpen} onAsk={toggleAsk} />
-			{narrow && <ViewSwitch view={view} onChange={setPreferredView} modules={graph ? graph.nodes.length : null} lang={lang} />}
+			{narrow && <ViewSwitch view={graph ? view : "map"} onChange={setPreferredView} modules={graph ? graph.nodes.length : null} lang={lang} />}
 			<div ref={canvas} className="relative min-h-0 flex-1 overflow-hidden">
 				{graph ? (
 					// Behind the list the map stays laid out but unseen and inert (React Flow sets each node visible itself, so

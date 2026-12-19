@@ -41,8 +41,9 @@ export function ViewSwitch({ view, onChange, modules, lang }: { view: DrawingVie
 							type="button"
 							aria-pressed={active}
 							data-view-option={option}
+							disabled={option === "list" && modules === null}
 							onClick={() => onChange(option)}
-							className={`${SEGMENT} ${active ? "bg-ink-1 font-semibold text-paper" : "font-medium text-ink-1 hover:bg-sheet"}`}
+							className={`${SEGMENT} ${active ? "bg-ink-1 font-semibold text-paper" : "font-medium text-ink-1 hover:bg-sheet disabled:hover:bg-transparent"}`}
 						>
 							{option === "map" ? (
 								<MapIcon aria-hidden className="size-4 shrink-0" strokeWidth={active ? 2.25 : 1.75} />

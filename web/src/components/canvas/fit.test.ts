@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clearPadding, type CornerPanel, type Padding } from "./fit";
+import { clearPadding, completeHiddenFit, INITIAL_HIDDEN_FIT, syncHiddenFit, type CornerPanel, type Padding } from "./fit";
 
 // /tour at 1440x900, as measured: the notes top left, the revision table top right, the title block bottom right and
 // the zoom controls bottom left, each with its 16px gap.
@@ -65,5 +65,38 @@ describe("clearPadding", () => {
 		const { zoom, box } = fit(one, clearPadding(one, CANVAS, PANELS, BASE, 1.25, CLOUDS), CLOUDS);
 		expect(zoom).toBe(1.25);
 		clear(box);
+	});
+});
+
+describe("hidden initial fit tracking", () => {
+	it("marks one pending fit when a drawing mounts behind List, keeps it until completed, and skips refit on later List <-> Map switches", () => {
+		const loading = syncHiddenFit(INITIAL_HIDDEN_FIT, "", false);
+		expect(loading.pending).toBe(false);
+
+		const mountedHidden = syncHiddenFit(loading, "cli,app", true);
+		expect(mountedHidden).toEqual({ structure: "cli,app", pending: true });
+
+		// Even if an effect re-runs before the first rAF finishes, pending stays true so the initial fit is not dropped.
+		const revealedBeforeComplete = syncHiddenFit(mountedHidden, "cli,app", false);
+		expect(revealedBeforeComplete.pending).toBe(true);
+
+		const afterFirstFit = completeHiddenFit(revealedBeforeComplete);
+		expect(afterFirstFit).toEqual({ structure: "cli,app", pending: false });
+
+		// Subsequent List <-> Map toggles for the same structure never request another refit, preserving user pan/zoom.
+		const backToList = syncHiddenFit(afterFirstFit, "cli,app", true);
+		const backToMap = syncHiddenFit(backToList, "cli,app", false);
+		expect(backToMap.pending).toBe(false);
+
+		// A new commit structure arriving while in List schedules one fresh fit again.
+		const newStructure = syncHiddenFit(backToList, "cli,app,auth", true);
+		expect(newStructure).toEqual({ structure: "cli,app,auth", pending: true });
+	});
+
+	it("does not request a hidden refit when the drawing mounts directly on Map", () => {
+		const mountedVisible = syncHiddenFit(INITIAL_HIDDEN_FIT, "cli,app", false);
+		expect(mountedVisible.pending).toBe(false);
+		expect(syncHiddenFit(mountedVisible, "cli,app", true).pending).toBe(false);
+		expect(syncHiddenFit(mountedVisible, "cli,app", false).pending).toBe(false);
 	});
 });

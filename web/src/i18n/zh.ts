@@ -98,7 +98,7 @@ export const zh = {
 		filesOne: "1 个文件",
 		highlights: "{n} 个亮点",
 		risks: "{n} 个槽点",
-		highRisk: "高危风险",
+		highRisk: "高风险",
 		loading: "正在载入图纸",
 		kind: {
 			entry: "ENTRY",

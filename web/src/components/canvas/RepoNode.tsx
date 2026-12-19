@@ -96,13 +96,15 @@ export function RepoNode({ data, selected }: NodeProps<CanvasNode>) {
 			? "border-[2px] border-dashed border-pen-auditor/55 bg-transparent text-ink-3 hover:border-pen-auditor"
 			: "border-[1.25px] border-dashed border-construction bg-transparent text-ink-3 hover:border-ink-3"
 		: highRisk
-			? "border-[2.5px] border-pen-auditor bg-[var(--risk-high-tint)] text-ink-1 shadow-[0_0_0_4px_var(--risk-high-ring)] hover:bg-paper hover:shadow-[0_0_0_5px_var(--risk-high-ring)]"
+			? "border-[2.5px] border-pen-auditor bg-[var(--risk-high-tint)] text-ink-1 hover:bg-paper"
 			: "border-[1.25px] border-node-border bg-sheet text-ink-1 hover:bg-paper dark:hover:border-ink-1";
-	const selectedRing = selected
+	const ring = selected
 		? highRisk && !dim
-			? "shadow-[0_0_0_2px_var(--paper),0_0_0_4px_var(--ink-1)] hover:shadow-[0_0_0_2px_var(--paper),0_0_0_4px_var(--ink-1)]"
+			? "shadow-[0_0_0_2px_var(--paper),0_0_0_4px_var(--ink-1)]"
 			: "shadow-[0_0_0_1px_var(--ink-1)] dark:border-ink-1"
-		: "";
+		: highRisk && !dim
+			? "shadow-[0_0_0_4px_var(--risk-high-ring)] hover:shadow-[0_0_0_5px_var(--risk-high-ring)]"
+			: "";
 	const badgeLabel = [
 		...(highRisk ? [t("drawing.highRisk", {}, lang)] : []),
 		t("drawing.risks", { n: badges?.risks ?? 0 }, lang),
@@ -111,7 +113,7 @@ export function RepoNode({ data, selected }: NodeProps<CanvasNode>) {
 	return (
 		<div
 			data-risk-severity={riskSeverity ?? "none"}
-			className={`group relative flex h-[88px] w-[240px] flex-col rounded-xs px-3 pt-2 transition-[border-color,background-color,color,box-shadow] duration-150 motion-reduce:transition-none ${surface} ${selectedRing}`}
+			className={`group relative flex h-[88px] w-[240px] flex-col rounded-xs px-3 pt-2 transition-[border-color,background-color,color,box-shadow] duration-150 motion-reduce:transition-none ${surface} ${ring}`}
 		>
 			<Handle type="target" position={Position.Left} isConnectable={false} className={HANDLE} />
 			{marks && <RevisionCloud marks={marks} dim={dim} highRisk={highRisk} live={live} cloudsAt={cloudsAt} />}

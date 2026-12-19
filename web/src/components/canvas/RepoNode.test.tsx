@@ -82,10 +82,13 @@ describe("RepoNode risk emphasis", () => {
 		const selectedHigh = renderNode(highId, { selected: true });
 		expect(selectedHigh).toContain("border-pen-auditor");
 		expect(selectedHigh).toContain("shadow-[0_0_0_2px_var(--paper),0_0_0_4px_var(--ink-1)]");
+		expect(selectedHigh).not.toContain("shadow-[0_0_0_4px_var(--risk-high-ring)]");
+		expect(selectedHigh).not.toContain("hover:shadow-[0_0_0_5px_var(--risk-high-ring)]");
 
 		const dimmedHigh = renderNode(highId, { dim: true });
 		expect(dimmedHigh).toContain("border-dashed");
 		expect(dimmedHigh).toContain("border-pen-auditor/55");
+		expect(dimmedHigh).not.toContain("shadow-[0_0_0_4px_var(--risk-high-ring)]");
 
 		const lowHtml = renderNode(mediumId, { riskSeverity: "low" as RiskSeverity });
 		expect(lowHtml).toContain('data-risk-severity="low"');
