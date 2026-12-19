@@ -3,12 +3,14 @@ import { expect, test } from "vitest";
 import { buildGraph } from "../../lib/graph";
 import { fileUrl } from "../../lib/links";
 import { flask } from "../../lib/testFixtures";
-import { numberFindings, revisionMarks } from "../revisions/numbering";
-import { ModuleList } from "./ModuleList";
+import { nodeRiskSeverity, numberFindings, revisionMarks } from "../revisions/numbering";
+import { ModuleList, resolveDrawingView, ViewSwitch } from "./ModuleList";
 
 const analysis = flask("en");
 const graph = buildGraph({ map: analysis.map, audit: analysis.audit, excerpts: analysis.excerpts });
-const marks = revisionMarks(numberFindings(analysis.audit!));
+const revisions = numberFindings(analysis.audit!);
+const marks = revisionMarks(revisions);
+const riskLevels = nodeRiskSeverity(revisions);
 const list = (props: Partial<Parameters<typeof ModuleList>[0]> = {}) =>
 	renderToStaticMarkup(<ModuleList graph={graph} marks={marks} focus={null} selectedId={null} repo="pallets/flask" pinnedRepo={analysis.repo} lang="en" header={null} bottom={80} onSelect={() => {}} {...props} />);
 const cards = (html: string) => html.split("<li>").slice(1);
@@ -62,4 +64,52 @@ test("the tour step's modules are inked, the rest dashed; the picked one is curr
 	expect(b).toMatch(/class="[^"]* border-ink-1"/);
 	expect(b).not.toContain("aria-current");
 	expect(c).toContain("border-dashed");
+});
+
+test("high-risk list cards show a prominent red outline and filled badge distinct from lower-risk and clean cards", () => {
+	const html = list({ riskLevels });
+	const cardById = new Map(order.map((node, index) => [node.id, cards(html)[index]]));
+	const highId = [...riskLevels.entries()].find(([, severity]) => severity === "high")![0];
+	const mediumId = [...riskLevels.entries()].find(([, severity]) => severity === "medium")![0];
+	const cleanId = order.find((node) => !riskLevels.has(node.id))!.id;
+
+	const highCard = cardById.get(highId)!;
+	expect(highCard).toContain('data-risk-severity="high"');
+	expect(highCard).toContain("border-[2px]");
+	expect(highCard).toContain("border-pen-auditor");
+	expect(highCard).toContain("shadow-[0_0_0_2px_var(--risk-high-ring)]");
+	expect(highCard).toContain('data-risk-badge="high"');
+	expect(highCard).toContain("High");
+
+	const mediumCard = cardById.get(mediumId)!;
+	expect(mediumCard).toContain('data-risk-severity="medium"');
+	expect(mediumCard).toContain("border-node-border");
+	expect(mediumCard).not.toContain("--risk-high-ring");
+	expect(mediumCard).toContain('data-risk-badge="medium"');
+
+	const cleanCard = cardById.get(cleanId)!;
+	expect(cleanCard).toContain('data-risk-severity="none"');
+	expect(cleanCard).not.toContain("data-risk-badge=");
+});
+
+test("resolveDrawingView defaults to list below 768px, preserves explicit user toggle, and keeps desktop on map", () => {
+	expect(resolveDrawingView(true, null)).toBe("list");
+	expect(resolveDrawingView(true, "map")).toBe("map");
+	expect(resolveDrawingView(true, "list")).toBe("list");
+	expect(resolveDrawingView(false, null)).toBe("map");
+	expect(resolveDrawingView(false, "list")).toBe("map");
+	expect(resolveDrawingView(false, "map")).toBe("map");
+});
+
+test("ViewSwitch renders accessible >=44px Map | List buttons with clear active state", () => {
+	const listActive = renderToStaticMarkup(<ViewSwitch view="list" onChange={() => {}} modules={10} lang="en" />);
+	expect(listActive).toContain('data-view-switch=""');
+	expect(listActive).toContain('aria-pressed="false" data-view-option="map"');
+	expect(listActive).toContain('aria-pressed="true" data-view-option="list"');
+	expect(listActive).toContain("min-h-11");
+	expect(listActive).toContain("10 modules");
+
+	const mapActive = renderToStaticMarkup(<ViewSwitch view="map" onChange={() => {}} modules={10} lang="en" />);
+	expect(mapActive).toContain('aria-pressed="true" data-view-option="map"');
+	expect(mapActive).toContain('aria-pressed="false" data-view-option="list"');
 });

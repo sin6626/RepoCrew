@@ -4,6 +4,7 @@ import { useMemo, useState, type KeyboardEvent } from "react";
 import type { Neighborhood, RepoGraph } from "../../lib/graph";
 import { t, type Lang } from "../../lib/i18n";
 import type { Theme } from "../../theme/theme";
+import type { RiskSeverity } from "../revisions/numbering";
 import { Tooltip } from "../ui/tooltip";
 import { useNarrow } from "../ui/use-compact";
 import { ArrowMarkers, EDGE_INK_MS, RepoEdge, type CanvasEdge } from "./RepoEdge";
@@ -32,6 +33,8 @@ export interface DrawingCanvasProps {
 	fitViewOptions: FitViewOptions;
 	/** △ numbers per node from the revision table, once the audit exists. */
 	marks: Map<string, number[]> | null;
+	/** Highest audit risk severity per node, once the audit exists. */
+	riskLevels?: Map<string, RiskSeverity> | null;
 	/** The tour drives the camera, so the zoom controls step aside while it runs. */
 	controlsHidden?: boolean;
 	/** Bottom offset of the zoom controls, so they clear the title block's mobile row. */
@@ -48,7 +51,7 @@ export interface DrawingCanvasProps {
  * The drawing (TechStack 6.4): one theme source through `forceColorMode`, two grid layers, zoom 0.25 to 2. Positions
  * come from graph.ts and never depend on text, so a theme or language switch leaves the viewport where it is.
  */
-export function DrawingCanvas({ graph, repo, lang, theme, focus, selectedId, onSelect, fitViewOptions, marks, controlsHidden = false, controlsClassName = "", controlsSide = "right", live, minZoom = MIN_ZOOM }: DrawingCanvasProps) {
+export function DrawingCanvas({ graph, repo, lang, theme, focus, selectedId, onSelect, fitViewOptions, marks, riskLevels = null, controlsHidden = false, controlsClassName = "", controlsSide = "right", live, minZoom = MIN_ZOOM }: DrawingCanvasProps) {
 	const flow = useReactFlow();
 	// The drawing mounts once per structure (TourView keys it), so this is its one inking: it starts now if the drawing
 	// first appears in a live run, and never otherwise. Edges and clouds keep no other memory of having been drawn.
@@ -74,10 +77,18 @@ export function DrawingCanvas({ graph, repo, lang, theme, focus, selectedId, onS
 					...(measured?.width && measured.height ? { measured } : {}),
 					selected: node.id === selectedId,
 					ariaLabel: `${node.data.node.label}, ${t(`drawing.kind.${node.data.node.kind}`, {}, lang)}`,
-					data: { ...node.data, lang, dim: focus ? !focus.nodeIds.has(node.id) : false, marks: marks?.get(node.id) ?? null, live, cloudsAt: cloudsAt ?? null },
+					data: {
+						...node.data,
+						lang,
+						dim: focus ? !focus.nodeIds.has(node.id) : false,
+						marks: marks?.get(node.id) ?? null,
+						riskSeverity: riskLevels?.get(node.id) ?? null,
+						live,
+						cloudsAt: cloudsAt ?? null,
+					},
 				};
 			}),
-		[flow, graph, selectedId, focus, lang, marks, live, cloudsAt],
+		[flow, graph, selectedId, focus, lang, marks, riskLevels, live, cloudsAt],
 	);
 	const edges = useMemo<CanvasEdge[]>(() => {
 		const seen = new Map<string, number>();

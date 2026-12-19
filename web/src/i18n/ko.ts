@@ -98,6 +98,7 @@ export const ko = {
 		filesOne: "파일 1개",
 		highlights: "장점 {n}개",
 		risks: "위험 {n}개",
+		highRisk: "고위험",
 		loading: "도면을 불러오는 중",
 		kind: {
 			entry: "ENTRY",

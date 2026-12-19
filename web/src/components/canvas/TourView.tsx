@@ -12,9 +12,9 @@ import { Banners } from "../banners/Banners";
 import { DRAWER_WIDTH, NodeDrawer, SHEET_HEIGHT } from "../drawer/NodeDrawer";
 import { ErrorCard } from "../errors/ErrorCard";
 import { RunStatus } from "../errors/RunStatus";
-import { ModuleList, ViewSwitch, type DrawingView } from "../list/ModuleList";
+import { ModuleList, resolveDrawingView, ViewSwitch, type DrawingView } from "../list/ModuleList";
 import { GeneralNotes } from "../notes/GeneralNotes";
-import { numberFindings, revisionMarks } from "../revisions/numbering";
+import { nodeRiskSeverity, numberFindings, revisionMarks } from "../revisions/numbering";
 import { Revisions } from "../revisions/Revisions";
 import { TitleBlock } from "../titleblock/TitleBlock";
 import { DetailCallout } from "../tour/DetailCallout";
@@ -83,6 +83,7 @@ function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: 
 	const graph = useMemo(() => (run.map ? buildGraph({ map: run.map, audit: run.audit, excerpts: run.analysis?.excerpts }) : null), [run.map, run.audit, run.analysis]);
 	const revisions = useMemo(() => (run.audit ? numberFindings(run.audit) : []), [run.audit]);
 	const marks = useMemo(() => (run.map && run.audit ? revisionMarks(revisions) : null), [run.map, run.audit, revisions]);
+	const riskLevels = useMemo(() => (run.map && run.audit ? nodeRiskSeverity(revisions) : null), [run.map, run.audit, revisions]);
 	const [selection, setSelection] = useState<NodeSelection>(EMPTY_SELECTION);
 	// The repository question drawer. It and the node drawer share one place on screen, so one closes the other.
 	const [asking, setAsking] = useState(false);
@@ -93,8 +94,9 @@ function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: 
 	// the tour or the drawer happens in the same render that opens those, and the camera measures the folded layout.
 	const [revisionsOpen, setRevisionsOpen] = useState(!compact);
 	const [titleOpen, setTitleOpen] = useState(false);
-	// Below 768px the drawing is a map or a list (builder feedback: phones read the list). The map comes first.
-	const [view, setView] = useState<DrawingView>("map");
+	// Below 768px the drawing opens in List view by default; once the user toggles Map | List, that choice sticks for the session.
+	const [preferredView, setPreferredView] = useState<DrawingView | null>(null);
+	const view = resolveDrawingView(narrow, preferredView);
 	const listing = narrow && view === "list" && graph !== null;
 	const activeId = selectedNodeId(selection);
 	const activeNode = (activeId && graph?.nodes.find((node) => node.id === activeId)) || null;
@@ -223,6 +225,39 @@ function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: 
 		if (tour.active && !TOUR_READY.includes(run.phase)) exitTour();
 	}, [tour.active, run.phase, exitTour]);
 
+	// When switching from List to Map on small screens, re-fit once the map overlays are mounted so the graph frames
+	// cleanly right away with no blank viewport or overlap.
+	const wasListing = useRef(listing);
+	useEffect(() => {
+		const switchedToMap = wasListing.current && !listing;
+		wasListing.current = listing;
+		if (!switchedToMap || !graph || !canvas.current) return;
+		const frame = requestAnimationFrame(() => {
+			if (!canvas.current) return;
+			if (tour.active && step) {
+				const { clientWidth: width, clientHeight: height } = canvas.current;
+				const target = getViewportForBounds(flow.getNodesBounds(step.focusNodeIds), width, height, narrow ? NARROW_MIN_ZOOM : MIN_ZOOM, 1.25, tourPadding.current());
+				void flow.setViewport(target, { duration: 0 });
+				return;
+			}
+			const measured = measureOverlay();
+			const freshPadding =
+				!narrow && drawing
+					? clearPadding(drawing, measured, measured.corners, PAD_DESK, FIT_MAX_ZOOM, marks?.size ? CLOUD_REACH : undefined)
+					: (() => {
+							const room = paddingFor(measured);
+							return compact ? { ...room, bottom: Math.max(room.bottom, PAD_STRIP) } : room;
+						})();
+			void flow.fitView({
+				padding: freshPadding,
+				minZoom: narrow ? NARROW_MIN_ZOOM : MIN_ZOOM,
+				...(narrow ? {} : { maxZoom: FIT_MAX_ZOOM }),
+				duration: 0,
+			});
+		});
+		return () => cancelAnimationFrame(frame);
+	}, [listing, graph, drawing, marks, tour.active, step, flow, narrow, compact, measureOverlay, paddingFor]);
+
 	const reveal = useRef<string | null>(null);
 	/**
 	 * Handles a map node click (or pane click / Esc with `null`). When the Detail drawer is closed and the tour is not
@@ -342,7 +377,7 @@ function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: 
 	return (
 		<main className="flex h-[calc(100dvh-48px)] flex-col">
 			<DrawingHeader run={run} owner={owner} repo={repo} lang={lang} tourReady={Boolean(graph) && TOUR_READY.includes(run.phase)} touring={tour.active} onStartTour={startTour} asking={askOpen} onAsk={toggleAsk} />
-			{narrow && <ViewSwitch view={listing ? "list" : "map"} onChange={setView} modules={graph ? graph.nodes.length : null} lang={lang} />}
+			{narrow && <ViewSwitch view={view} onChange={setPreferredView} modules={graph ? graph.nodes.length : null} lang={lang} />}
 			<div ref={canvas} className="relative min-h-0 flex-1 overflow-hidden">
 				{graph ? (
 					// Behind the list the map stays laid out but unseen and inert (React Flow sets each node visible itself, so
@@ -360,6 +395,7 @@ function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: 
 								onSelect={selectOnMap}
 								fitViewOptions={fitViewOptions}
 								marks={marks}
+								riskLevels={riskLevels}
 								controlsHidden={tour.active || hideBottomChrome || (compact && titleOpen)}
 								// P7: the inking, the ink dots and the clouds only for a run this page follows, never with reduced motion.
 								live={run.isLive && !still}
@@ -380,6 +416,7 @@ function TourScreen({ owner, repo, run, lang, treeRef }: { owner: string; repo: 
 					<ModuleList
 						graph={graph}
 						marks={marks}
+						riskLevels={riskLevels}
 						focus={focus}
 						selectedId={activeNode?.id ?? null}
 						repo={`${owner}/${repo}`}

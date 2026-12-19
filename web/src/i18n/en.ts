@@ -97,6 +97,7 @@ export const en = {
 		filesOne: "1 file",
 		highlights: "{n} highlights",
 		risks: "{n} risks",
+		highRisk: "High risk",
 		loading: "Loading the drawing",
 		kind: {
 			entry: "ENTRY",

@@ -1,4 +1,4 @@
-import { Check, List, Map as MapIcon } from "lucide-react";
+import { Check, List, Map as MapIcon, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import type { RepoGraph } from "../../lib/graph";
 import { t, type Lang } from "../../lib/i18n";
@@ -6,37 +6,55 @@ import type { PinnedRepo } from "../../lib/links";
 import { AgentText } from "../AgentText";
 import type { Focus } from "../canvas/DrawingCanvas";
 import { FileChip } from "../drawer/FileChip";
+import type { RiskSeverity } from "../revisions/numbering";
 
 export type DrawingView = "map" | "list";
+
+/**
+ * Resolves the active drawing view for the current viewport width. Below 768px (`narrow`), tours open in the readable
+ * List view by default until the user explicitly chooses Map; desktop (`>= 768px`) always stays on Map.
+ */
+export function resolveDrawingView(narrow: boolean, preferred: DrawingView | null): DrawingView {
+	if (!narrow) return "map";
+	return preferred ?? "list";
+}
 
 const MAX_INLINE_FILES = 3;
 
 const SEGMENT =
-	"flex h-11 min-w-20 items-center justify-center gap-2 px-3 text-14 transition-[background-color] not-first:border-l not-first:border-control-border disabled:text-ink-3";
+	"flex min-h-11 min-w-[88px] items-center justify-center gap-2 rounded-xs px-3 text-14 whitespace-nowrap transition-[background-color,color] disabled:text-ink-3";
 
 /**
- * Below 768px: the drawing as a map or as a list, one tap apart. Two 44px segments under the page header; the map
- * stays the first view. The list needs the drawing, so it waits for it.
+ * Below 768px: the drawing as a map or as a list, one tap apart. Two >=44px high-contrast segments under the page
+ * header; List is active by default on small screens so mobile readers start with legible cards and can switch to Map
+ * at any time.
  */
 export function ViewSwitch({ view, onChange, modules, lang }: { view: DrawingView; onChange: (view: DrawingView) => void; modules: number | null; lang: Lang }) {
 	return (
-		<div className="flex h-14 shrink-0 items-center gap-3 bg-paper px-4 shadow-[inset_0_-1px_0_var(--hairline)]">
-			<div role="group" aria-label={t("view.label", {}, lang)} className="flex overflow-hidden rounded-xs border border-control-border bg-sheet">
-				{(["map", "list"] as const).map((option) => (
-					<button
-						key={option}
-						type="button"
-						aria-pressed={view === option}
-						disabled={option === "list" && modules === null}
-						onClick={() => onChange(option)}
-						className={`${SEGMENT} ${view === option ? "bg-ink-1 font-medium text-paper" : "text-ink-1 hover:bg-paper disabled:hover:bg-sheet"}`}
-					>
-						{option === "map" ? <MapIcon aria-hidden className="size-4 shrink-0" /> : <List aria-hidden className="size-4 shrink-0" />}
-						{t(`view.${option}`, {}, lang)}
-					</button>
-				))}
+		<div data-view-switch="" className="flex min-h-14 shrink-0 items-center gap-3 bg-sheet px-4 py-1.5 shadow-[inset_0_-1px_0_var(--node-border)]">
+			<div role="group" aria-label={t("view.label", {}, lang)} className="flex shrink-0 gap-1 rounded-xs border-[1.5px] border-ink-1 bg-paper p-0.5">
+				{(["map", "list"] as const).map((option) => {
+					const active = view === option;
+					return (
+						<button
+							key={option}
+							type="button"
+							aria-pressed={active}
+							data-view-option={option}
+							onClick={() => onChange(option)}
+							className={`${SEGMENT} ${active ? "bg-ink-1 font-semibold text-paper" : "font-medium text-ink-1 hover:bg-sheet"}`}
+						>
+							{option === "map" ? (
+								<MapIcon aria-hidden className="size-4 shrink-0" strokeWidth={active ? 2.25 : 1.75} />
+							) : (
+								<List aria-hidden className="size-4 shrink-0" strokeWidth={active ? 2.25 : 1.75} />
+							)}
+							{t(`view.${option}`, {}, lang)}
+						</button>
+					);
+				})}
 			</div>
-			{modules !== null && <span className="ml-auto font-mono text-12 text-ink-3 tabular-nums">{modules === 1 ? t("list.countOne", {}, lang) : t("list.count", { n: modules }, lang)}</span>}
+			{modules !== null && <span className="ml-auto truncate font-mono text-12 text-ink-2 tabular-nums">{modules === 1 ? t("list.countOne", {}, lang) : t("list.count", { n: modules }, lang)}</span>}
 		</div>
 	);
 }
@@ -54,6 +72,7 @@ export function ViewSwitch({ view, onChange, modules, lang }: { view: DrawingVie
 export function ModuleList({
 	graph,
 	marks,
+	riskLevels = null,
 	focus,
 	selectedId,
 	repo,
@@ -66,6 +85,7 @@ export function ModuleList({
 }: {
 	graph: RepoGraph;
 	marks: Map<string, number[]> | null;
+	riskLevels?: Map<string, RiskSeverity> | null;
 	focus: Focus | null;
 	selectedId: string | null;
 	repo: string;
@@ -110,9 +130,31 @@ export function ModuleList({
 						const selected = id === selectedId;
 						const inFocus = focus?.nodeIds.has(id) ?? false;
 						const risks = marks?.get(id) ?? [];
+						const severity = riskLevels?.get(id) ?? null;
+						const highRisk = severity === "high";
 						const highlights = badges?.highlights ?? 0;
 						const visibleFiles = node.files.slice(0, MAX_INLINE_FILES);
 						const overflow = node.files.length - visibleFiles.length;
+						const cardFrame = selected
+							? highRisk
+								? "bg-[var(--risk-high-tint)] border-[2px] border-pen-auditor shadow-[0_0_0_2px_var(--paper),0_0_0_4px_var(--ink-1)]"
+								: "bg-sheet border-[1.25px] shadow-[0_0_0_1px_var(--ink-1)] border-ink-1"
+							: inFocus
+								? highRisk
+									? "bg-[var(--risk-high-tint)] border-[2px] border-pen-auditor shadow-[0_0_0_2px_var(--risk-high-ring)]"
+									: "bg-sheet border-[1.25px] border-ink-1"
+								: focus
+									? highRisk
+										? "bg-sheet border-[1.5px] border-dashed border-pen-auditor/55"
+										: "bg-sheet border-[1.25px] border-dashed border-construction"
+									: highRisk
+										? "bg-[var(--risk-high-tint)] border-[2px] border-pen-auditor shadow-[0_0_0_2px_var(--risk-high-ring)]"
+										: "bg-sheet border-[1.25px] border-node-border";
+						const riskSummaryLabel = [
+							...(highRisk ? [t("drawing.highRisk", {}, lang)] : []),
+							t("drawing.risks", { n: risks.length }, lang),
+							t("drawing.highlights", { n: highlights }, lang),
+						].join(", ");
 						return (
 							<li
 								key={id}
@@ -122,9 +164,8 @@ export function ModuleList({
 								}}
 							>
 								<div
-									className={`flex min-h-14 w-full flex-col overflow-hidden rounded-xs border-[1.25px] bg-sheet transition-[background-color,border-color] ${
-										selected ? "border-ink-1 shadow-[0_0_0_1px_var(--ink-1)]" : inFocus ? "border-ink-1" : focus ? "border-dashed border-construction" : "border-node-border"
-									}`}
+									data-risk-severity={severity ?? "none"}
+									className={`flex min-h-14 w-full flex-col overflow-hidden rounded-xs transition-[background-color,border-color,box-shadow] ${cardFrame}`}
 								>
 									<button
 										type="button"
@@ -133,12 +174,28 @@ export function ModuleList({
 										onClick={() => onSelect(id)}
 										className="flex w-full flex-col gap-1 px-4 py-3 text-left transition-[background-color] hover:bg-paper active:bg-paper"
 									>
-										<span className="flex min-h-5 items-center gap-2 font-mono text-12 tabular-nums">
+										<span className="flex min-h-5 flex-wrap items-center gap-2 font-mono text-12 tabular-nums">
 											<span className="rounded-xs border border-hairline px-1 leading-4 tracking-label text-ink-2">{t(`drawing.kind.${node.kind}`, {}, lang)}</span>
 											<span className="text-ink-3">{t("list.layer", { n: layer }, lang)}</span>
 											{(risks.length > 0 || highlights > 0) && (
-												<span className="ml-auto flex items-center gap-2" aria-label={`${t("drawing.risks", { n: risks.length }, lang)}, ${t("drawing.highlights", { n: highlights }, lang)}`}>
-													{risks.length > 0 && <span className="text-pen-auditor">{risks.map((mark) => `△${mark}`).join(" ")}</span>}
+												<span className="ml-auto flex items-center gap-2" aria-label={riskSummaryLabel}>
+													{risks.length > 0 &&
+														(highRisk ? (
+															<span
+																data-risk-badge="high"
+																className="inline-flex items-center gap-1 rounded-xs border border-pen-auditor bg-pen-auditor px-1.5 py-0.5 text-11 leading-4 font-semibold text-[var(--risk-high-badge-ink)]"
+															>
+																<TriangleAlert aria-hidden className="size-3 shrink-0" strokeWidth={2.5} />
+																{t("revisions.severity.high", {}, lang)} · {risks.map((mark) => `△${mark}`).join(" ")}
+															</span>
+														) : (
+															<span
+																data-risk-badge={severity ?? "low"}
+																className="inline-flex items-center rounded-xs border border-pen-auditor/70 bg-sheet px-1.5 py-0.5 text-11 leading-4 font-medium text-pen-auditor"
+															>
+																{risks.map((mark) => `△${mark}`).join(" ")}
+															</span>
+														))}
 													{highlights > 0 && (
 														<span className="flex items-center gap-0.5 text-approve-green">
 															<Check aria-hidden className="size-3" strokeWidth={3} />

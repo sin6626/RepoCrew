@@ -7,6 +7,9 @@
 	--pen-scout: #2D6A9F; --pen-architect: #1C1B18; --pen-auditor: #B8361F; --construction: #A9C4DC;
 	--approve-green: #2F6F45; --code-number: #7A5C1E; --node-border: #1C1B18; --edge: #55524A;
 	--focus-ring: #2D6A9F; --code-cite-bg: #F7E9E3; --scrim: #1C1B1852;
+	--risk-high-ring: color-mix(in srgb, var(--pen-auditor) 34%, transparent);
+	--risk-high-tint: color-mix(in srgb, var(--pen-auditor) 7%, var(--sheet));
+	--risk-high-badge-ink: var(--sheet);
 }
 [data-theme="dark"] {
 	color-scheme: dark;
@@ -15,6 +18,9 @@
 	--pen-scout: #7CC6E0; --pen-architect: #E9EEF3; --pen-auditor: #F28B72; --construction: #3D6284;
 	--approve-green: #8ACB9F; --code-number: #E0B872; --node-border: #B3C3D3; --edge: #8DA3B8;
 	--focus-ring: #7CC6E0; --code-cite-bg: #1B3552; --scrim: #050C1499;
+	--risk-high-ring: color-mix(in srgb, var(--pen-auditor) 42%, transparent);
+	--risk-high-tint: color-mix(in srgb, var(--pen-auditor) 11%, var(--sheet));
+	--risk-high-badge-ink: var(--paper);
 }
 
 /* TechStack 6.8: Latin faces only claim Latin code points, so CJK quotes, ellipses and middle dots use the CJK font. */

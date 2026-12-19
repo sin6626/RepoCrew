@@ -98,6 +98,7 @@ export const ja = {
 		filesOne: "1 ファイル",
 		highlights: "長所 {n} 件",
 		risks: "リスク {n} 件",
+		highRisk: "高リスク",
 		loading: "図面を読み込み中",
 		kind: {
 			entry: "ENTRY",

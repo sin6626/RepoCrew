@@ -8,7 +8,7 @@ import { t, type DictKey, type Lang } from "../../lib/i18n";
 import { duelHref, navigate } from "../../lib/route";
 import { useTheme } from "../../theme/theme";
 import { NodeDrawer } from "../drawer/NodeDrawer";
-import { numberFindings, revisionMarks, type Revision } from "../revisions/numbering";
+import { nodeRiskSeverity, numberFindings, revisionMarks, type Revision, type RiskSeverity } from "../revisions/numbering";
 import { Tooltip } from "../ui/tooltip";
 import { useCompact } from "../ui/use-compact";
 import { useCountdown } from "../ui/use-countdown";
@@ -26,6 +26,7 @@ interface Drawn {
 	graph: RepoGraph;
 	revisions: Revision[];
 	marks: Map<string, number[]> | null;
+	riskLevels: Map<string, RiskSeverity> | null;
 }
 // One analysis object, one graph: swapping sides hands the same objects over, so nothing is laid out again.
 const drawn = new WeakMap<Analysis, Drawn>();
@@ -34,7 +35,12 @@ function drawingOf(analysis: Analysis | null): Drawn | null {
 	let entry = drawn.get(analysis);
 	if (!entry) {
 		const revisions = analysis.audit ? numberFindings(analysis.audit) : [];
-		entry = { graph: buildGraph({ map: analysis.map, audit: analysis.audit, excerpts: analysis.excerpts }), revisions, marks: analysis.audit ? revisionMarks(revisions) : null };
+		entry = {
+			graph: buildGraph({ map: analysis.map, audit: analysis.audit, excerpts: analysis.excerpts }),
+			revisions,
+			marks: analysis.audit ? revisionMarks(revisions) : null,
+			riskLevels: analysis.audit ? nodeRiskSeverity(revisions) : null,
+		};
 		drawn.set(analysis, entry);
 	}
 	return entry;
@@ -121,6 +127,7 @@ function DuelBoard({ pair, lang }: { pair: DuelPair; lang: Lang }) {
 						analysis={side.analysis}
 						graph={side.drawing?.graph ?? null}
 						marks={side.drawing?.marks ?? null}
+						riskLevels={side.drawing?.riskLevels ?? null}
 						failed={duel.phase === "failed"}
 						lang={lang}
 						theme={theme}

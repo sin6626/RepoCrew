@@ -8,6 +8,7 @@ import type { RepoTarget } from "../../lib/repoInput";
 import { navigate, tourHref } from "../../lib/route";
 import type { Theme } from "../../theme/theme";
 import { DrawingCanvas, ZOOM_STRIP } from "../canvas/DrawingCanvas";
+import type { RiskSeverity } from "../revisions/numbering";
 import { useNarrow } from "../ui/use-compact";
 import { usePrefersReducedMotion } from "../ui/use-reduced-motion";
 
@@ -29,6 +30,7 @@ export function DuelSide({
 	analysis,
 	graph,
 	marks,
+	riskLevels = null,
 	failed,
 	lang,
 	theme,
@@ -41,6 +43,7 @@ export function DuelSide({
 	analysis: Analysis | null;
 	graph: RepoGraph | null;
 	marks: Map<string, number[]> | null;
+	riskLevels?: Map<string, RiskSeverity> | null;
 	/** The duel gave up before this side was drawn. */
 	failed: boolean;
 	lang: Lang;
@@ -94,6 +97,7 @@ export function DuelSide({
 								onSelect={onSelect}
 								fitViewOptions={narrow ? FIT_NARROW : FIT}
 								marks={marks}
+								riskLevels={riskLevels}
 								live={live}
 								minZoom={MIN_ZOOM}
 							/>
