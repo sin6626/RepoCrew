@@ -180,6 +180,31 @@ Commit `a47a737`, 2026-12-18. Answers a real test by a Merry Shipmas builder.
 
 `bash ops/check.sh` passes, with 440 Python tests and 193 TypeScript tests (27 Vitest files).
 
-## Next ships (v5+)
+## Ship v5 (2026-12-19): High-risk node outlines and mobile-first List view
+
+Commits `dfcf766`..`35b4ef0`, 2026-12-19. Each change below answers a real test by a Merry Shipmas builder.
+
+### Feedback 1: making high-risk audit nodes stand out on the map
+
+- **From**: @3756387841, Merry Shipmas builder, testing Ship v4.
+- **Feedback**: the risk badges on map nodes were small and easy to miss, and a larger red outline on high-risk nodes would make critical findings easier to spot.
+- **What changed** (`dfcf766`, `35b4ef0`):
+  - **High-risk node emphasis across `/tour`, `/duel` and `ModuleList`**: added `nodeRiskSeverity()` in `web/src/components/revisions/numbering.ts` to derive each node's highest audit severity (`high > medium > low`). High-severity nodes now render with a thick red outline (`2.5px` on map cards, `2px` on mobile list cards), a subtle outer ring when unselected, a light risk tint, a weighted revision cloud, and a larger high-contrast filled badge with a warning icon so they remain unmistakable at `0.4x–0.9x` zoom.
+  - **Theme tokens and clear selection state**: derived `--risk-high-ring`, `--risk-high-tint` and `--risk-high-badge-ink` via `color-mix()` in `web/src/theme/tokens.css` for both Paper (light) and Blueprint (dark) themes with 0 hardcoded hex colors. Medium/low-risk and clean nodes stay visually distinct, and selecting a high-risk node preserves its red border while exclusively showing the paper-and-ink selection ring without shadow-class conflict.
+
+### Feedback 2: readable small-screen default view and Map/List toggle
+
+- **From**: @liang, Merry Shipmas builder, testing Ship v4.
+- **Feedback**: on mobile the architecture graph rendered very small with hard-to-read labels, and small screens needed an immediately readable list or clearer zoom/list access.
+- **What changed** (`dfcf766`, `35b4ef0`, below 768px):
+  - **Mobile-first List default**: `/tour` now opens in `List` view by default on viewports below `768px` (`resolveDrawingView()`), surfacing module roles, layers, summaries, inline key file chips and risk badges right away. Desktop (`>=768px`) behavior is unchanged.
+  - **High-contrast `Map | List` toggle and camera preservation**: upgraded `ViewSwitch` to high-contrast `>=44px` touch segments with loading-state protection (`List` stays disabled while `graph` is still loading). When a drawing mounts hidden behind `List`, switching to `Map` runs one initial fit once map overlays are measured (`syncHiddenFit` / `completeHiddenFit` in `fit.ts`), and subsequent `List <-> Map` toggles preserve the user's pan and zoom.
+  - **Four-language parity**: added `drawing.highRisk` across `en`, `zh`, `ja` and `ko` (232 keys × 4 languages).
+
+### Checks at `35b4ef0`
+
+`bash ops/check.sh` passes, with 440 Python tests and 202 TypeScript tests (28 Vitest files), 0 hardcoded hex colors and 232 × 4 aligned i18n keys.
+
+## Next ships (v6+)
 
 Each ship records the builder feedback it answers, with its source and the commits that address it.
